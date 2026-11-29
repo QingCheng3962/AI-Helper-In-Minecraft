@@ -114,7 +114,7 @@ def stage_app() -> None:
     if mod_dist.is_dir():
         (PAYLOAD / 'Mod').mkdir(parents=True, exist_ok=True)
         mod_jars = sorted(mod_dist.glob('AI-Helper-In-Minecraft_*.jar')) or sorted(mod_dist.glob('Song_*.jar'))
-    for jar in mod_jars:
+        for jar in mod_jars:
             shutil.copy2(jar, PAYLOAD / 'Mod' / jar.name)
         mod_readme = ROOT / 'mc-song-mod' / 'README.md'
         if mod_readme.is_file():
