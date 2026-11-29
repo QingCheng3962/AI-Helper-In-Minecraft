@@ -2,27 +2,27 @@ AIHelper 改动文件自动替换 使用说明
 =================================
 
 文件：
-  替换更新.bat      双击运行（推荐）
-  替换更新.ps1      实际替换逻辑（不要单独移动）
-  aafm_py\...        要替换/新增的文件（必须和脚本放在一起）
+  替换更新.bat        双击运行（推荐，英文提示避免乱码）
+  update.bat          同上（备用）
+  replace_files.ps1   实际替换逻辑（不要单独移动）
+  aafm_py\...          要替换/新增的文件（必须和脚本放在一起）
 
 用法：
   1. 双击「替换更新.bat」
-  2. 输入（或直接拖入）AIHelper 目录 —— 该目录里要有 main.py
-     源码运行：E:\something\项目\ai helper in minecraft
-     安装版：  你安装时选的目录（如 D:\AIHelperInMinecraft）
-  3. 脚本会：
-       - 自动备份原文件到 <目录>\_backup_年月日_时分秒\
-       - 替换以下文件（缺的会跳过并提示）：
-           aafm_py\photo_server.py
-           aafm_py\chatlog.py
-           aafm_py\controller.py
-           aafm_py\chat_template.html  （新增）
-  4. 关闭并重新启动 AIHelper（以及它启动的 Node 机器人进程）后生效
+  2. 输入（或直接把文件夹拖进窗口）AIHelper 目录 —— 该目录里要有 main.py
+     源码运行：你项目的根目录
+     安装版：  安装时选的目录（如 D:\AIHelperInMinecraft）
+  3. 脚本自动备份到 <目录>\_backup_年月日_时分秒\，然后替换：
+       aafm_py\photo_server.py
+       aafm_py\chatlog.py
+       aafm_py\controller.py
+       aafm_py\chat_template.html  （新增）
+  4. 关闭并重新启动 AIHelper（连同它拉起的 Node 机器人进程）后生效
 
 还原：
-  把 <目录>\_backup_时间\ 里的文件按原路径复制回去即可。
+  把 <目录>\_backup_时间\ 里的文件按原路径复制回去。
 
 注意：
   - 只替换 Python 文件，不涉及 Mod jar / 配置 / 聊天数据。
   - config.json、chat\data、quiz.db、daily.db 都不会被改动。
+  - 如果提示「这个目录里没有 main.py」，说明目录选错了。
