@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>手绘 CSS 图标 · AI Helper In Minecraft</title>
+<style>
+  html,body{margin:0;height:100%;display:grid;place-items:center;background:#0b0f18}
+  .icon{
+    --s:128px; width:var(--s); height:var(--s); position:relative; border-radius:26px;
+    background:
+      radial-gradient(120% 120% at 20% 0%, #4a6cff 0%, transparent 55%),
+      radial-gradient(120% 120% at 80% 100%, #12d4c8 0%, transparent 50%),
+      linear-gradient(160deg,#141a2e,#0c1220 70%);
+    box-shadow:0 0 0 2px rgba(120,180,255,.35), 0 18px 40px -18px #000;
+    overflow:hidden;
+  }
+  .icon::before{ /* 手绘斜线纹理 */
+    content:""; position:absolute; inset:-20%;
+    background:repeating-linear-gradient(115deg, rgba(255,255,255,.05) 0 2px, transparent 2px 9px);
+    transform:rotate(-4deg);
+  }
+  .icon::after{ /* 高光弧 */
+    content:""; position:absolute; left:-30%; top:-60%; width:160%; height:150%;
+    background:radial-gradient(closest-side, rgba(255,255,255,.18), transparent 70%);
+    border-radius:50%;
+  }
+  .note{position:absolute;left:30px;top:34px;width:56px;height:60px;transform:rotate(-8deg)}
+  .head{position:absolute;left:2px;bottom:2px;width:34px;height:24px;border-radius:50%;
+    background:#fff; box-shadow:0 2px 0 #5aa0ff inset, 0 0 0 2px rgba(90,160,255,.9)}
+  .stem{position:absolute;left:30px;top:-16px;width:7px;height:52px;border-radius:4px;
+    background:linear-gradient(#fff,#dbe9ff); transform:rotate(6deg)}
+  .flag{position:absolute;right:-14px;top:-16px;width:26px;height:18px;
+    border-radius:0 60% 60% 0 / 0 80% 40% 0;
+    background:#7ee787; transform:rotate(10deg); box-shadow:0 2px 0 rgba(0,0,0,.25) inset}
+  .spark{position:absolute;width:6px;height:6px;border-radius:50%;background:#fff;filter:blur(.2px)}
+  .s1{left:88px;top:26px}.s2{left:100px;top:40px;width:4px;height:4px}.s3{left:78px;top:18px;width:4px;height:4px}
+  .lines{position:absolute;left:16px;bottom:10px;width:96px;height:22px;opacity:.5}
+  .lines i{position:absolute;left:0;right:0;height:2px;border-radius:2px;background:rgba(180,210,255,.8)}
+  .lines i:nth-child(2){top:8px;opacity:.6}.lines i:nth-child(3){top:16px;opacity:.35}
+</style></head>
+<body>
+<div class="icon" role="img" aria-label="AI Helper In Minecraft">
+  <div class="lines"><i></i><i></i><i></i></div>
+  <div class="note"><div class="head"></div><div class="stem"></div><div class="flag"></div></div>
+  <div class="spark s1"></div><div class="spark s2"></div><div class="spark s3"></div>
+</div>
+</body></html>

@@ -565,9 +565,9 @@ function handleCommand(cmd) {
             try {
                 const names = Object.keys((bot && bot.players) || {})
                     .filter((n) => n && n !== (bot && bot.username));
-                emitEvent({ event: 'players', players: names });
+                emitEvent({ event: 'players', players: names, reqId: cmd.reqId || 0 });
             } catch (e) {
-                emitEvent({ event: 'players', players: [] });
+                emitEvent({ event: 'players', players: [], reqId: cmd.reqId || 0 });
             }
             break;
         case 'ping':

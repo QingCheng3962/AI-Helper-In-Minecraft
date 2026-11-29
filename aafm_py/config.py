@@ -447,6 +447,23 @@ class QuizConfig:
 
 
 @dataclass
+class ChatLogConfig:
+    """聊天记录网页（/chat）：所有玩家发言 + 服务器公告。"""
+    enabled: bool = True
+    publicBase: str = ''          # 公网地址，例如 https://example.com:8765（空=本机 127.0.0.1:图片服务端口）
+    pageTitle: str = '服务器聊天记录'
+    maxEntries: int = 50000
+
+    def validate(self) -> None:
+        self.publicBase = str(self.publicBase or '').strip().rstrip('/')
+        self.pageTitle = str(self.pageTitle or '服务器聊天记录').strip()[:60] or '服务器聊天记录'
+        try:
+            self.maxEntries = max(1000, min(500000, int(self.maxEntries)))
+        except (TypeError, ValueError):
+            self.maxEntries = 50000
+
+
+@dataclass
 class QaConfig:
     """聊天抢答（【问答】）：SQLite 题库 + 答题记录 + 自定义奖励命令。"""
     enabled: bool = False
@@ -1049,6 +1066,7 @@ class AppConfig:
     llm: LLMConfig = field(default_factory=LLMConfig)
     quiz: QuizConfig = field(default_factory=QuizConfig)
     qa: QaConfig = field(default_factory=QaConfig)
+    chatlog: ChatLogConfig = field(default_factory=ChatLogConfig)
     autoeat: AutoEatConfig = field(default_factory=AutoEatConfig)
     healthAlert: HealthAlertConfig = field(default_factory=HealthAlertConfig)
     verify: VerifyConfig = field(default_factory=VerifyConfig)
@@ -1086,6 +1104,7 @@ class AppConfig:
         self.reconnect.validate()
         self.appearance.validate()
         self.qa.validate()
+        self.chatlog.validate()
         self.docBook.validate()
         self.song.validate()
         self.affinity.validate()

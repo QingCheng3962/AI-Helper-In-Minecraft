@@ -2,7 +2,7 @@
 
 # AI Helper In Minecraft
 
-**Current version: v0.3.8** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
+**Current version: v0.3.9** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
 
 A "client-less" Minecraft AI player: it never opens the game itself. A GUI drives a mineflayer engine to join a server, and a large language model powers the in-game chat behaviour.
 
@@ -31,7 +31,16 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 
 ## Changelog
 
-> Only v0.3.8 / v0.3.7 / v0.3.6 are kept here; older entries (v0.3.5 and earlier) live in [更新日志.md](更新日志.md).
+> Only v0.3.9 / v0.3.8 / v0.3.7 are kept here; older entries (v0.3.5 and earlier) live in [更新日志.md](更新日志.md).
+
+### v0.3.9
+
+- **Mod version & naming**: Mod version 0.3.9; jars renamed to `AI-Helper-In-Minecraft_<version>_<game version>.jar`; new hand-drawn icon (PNG in jar, pure-CSS icon page `promo/icon.html`).
+- **Speed buttons fixed**: order 2.0 → 1.5 → 1.0 → 0.75 → 0.5 with labels matching the actual speed.
+- **Chat log website**: all player messages + server announcements saved per day under `chat/data/chat-YYYY-MM-DD.jsonl`; photo HTTP server now serves `/chat` (live polling `/chat/data`, no scroll-jump when reading history) and `/pic` gallery (images canonical at `/pic/<number>.<ext>`, legacy `/pic_http/` kept).
+- **`<trigger>聊天记录`** sends the chat-log link in private chat (public base URL configurable); GUI 「杂项」 gets enable / base URL / open page / stats.
+- **QQ online-player query fixed**: requests carry reqId and only the fresh response is used (first query no longer returns the previous list); explicit "bot offline" message; group tool trigger (default `[AI工具]`) configurable in the QQ tab.
+- Version v0.3.9; 15 jars and installer rebuilt.
 
 ### v0.3.8
 

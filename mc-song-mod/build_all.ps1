@@ -74,8 +74,8 @@ $results = @()
 foreach ($v in $vers) {
     Write-Output "==================== MC $v ===================="
     $libs = Join-Path $proj "build\libs"
-    $src = Join-Path $libs "Song_${modVer}_$v.jar"
-    $dst = Join-Path $dist "Song_${modVer}_$v.jar"
+    $src = Join-Path $libs "AI-Helper-In-Minecraft_${modVer}_$v.jar"
+    $dst = Join-Path $dist "AI-Helper-In-Minecraft_${modVer}_$v.jar"
     # 先删掉同名旧产物，避免「构建失败/没产出却复制到上次的 jar」
     if (Test-Path $src) { Remove-Item $src -Force -ErrorAction SilentlyContinue }
     if (Test-Path $dst) { Remove-Item $dst -Force -ErrorAction SilentlyContinue }

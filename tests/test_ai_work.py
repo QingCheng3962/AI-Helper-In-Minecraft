@@ -97,7 +97,7 @@ class AiWorkTests(unittest.TestCase):
                      '_maybe_auto_lobby', '_maybe_online_check', '_maybe_daily_rotate', '_song_tick'):
             setattr(c, name, Mock())
         for name in ('_check_reconnect_triggers', '_maybe_relay_mc_to_qq',
-                     '_maybe_bot_command', '_maybe_song_reply', '_maybe_quiz_chat'):
+                     '_maybe_bot_command', '_maybe_song_reply', '_maybe_quiz_chat', '_record_chat', '_maybe_chatlog_chat'):
             setattr(c, name, Mock(return_value=False))
         original = c._process_bot_event
         processed = threading.Event()

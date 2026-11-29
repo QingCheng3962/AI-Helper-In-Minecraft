@@ -73,7 +73,7 @@ public class SongScreen extends Screen {
         sendBtn = addRenderableWidget(Button.builder(Component.literal("点歌"), b -> sendRequest())
                 .bounds(px + pw - 92, py + 42, 76, 18).build());
 
-        float[] speeds = SongSpeed.SPEEDS;
+        float[] speeds = SongSpeed.DISPLAY;
         speedBtns = new Button[speeds.length];
         int speedW = Math.min(50, (cw - 40 - 4 * 6) / 5);
         for (int i = 0; i < speeds.length; i++) {
@@ -163,9 +163,9 @@ public class SongScreen extends Screen {
                 if (speedBtns[i] == null) {
                     continue;
                 }
-                boolean selected = Math.abs(SongSpeed.SPEEDS[i] - cfg.speed) < 0.01f;
+                boolean selected = Math.abs(SongSpeed.DISPLAY[i] - cfg.speed) < 0.01f;
                 speedBtns[i].setMessage(Component.literal(
-                        (selected ? "§b" : "") + SongSpeed.label(SongSpeed.SPEEDS[i])));
+                        (selected ? "§b" : "") + SongSpeed.label(SongSpeed.DISPLAY[i])));
             }
         }
     }

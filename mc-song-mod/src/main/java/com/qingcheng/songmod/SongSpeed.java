@@ -18,6 +18,9 @@ public final class SongSpeed {
     /** 界面上提供的档位（顺序即显示顺序）。 */
     public static final float[] SPEEDS = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
 
+    /** 界面按钮显示顺序：2.0 → 0.5（左到右），按钮值和标签严格一致。 */
+    public static final float[] DISPLAY = {2.0f, 1.5f, 1.0f, 0.75f, 0.5f};
+
     /** 1.0 倍速（不重采样）。 */
     public static final float NORMAL = 1.0f;
 

@@ -85,10 +85,10 @@ group = project.maven_group
 def javaRelease = isModern ? 25 : 21
 
 base {
-    archivesName = "Song_${project.mod_version}_${mcver}"
+    archivesName = "AI-Helper-In-Minecraft_${project.mod_version}_${mcver}"
 }
 
-// 产物名固定为 Song_<项目版本>_<游戏版本>.jar（去掉 Loom 自动追加的 -<version>）
+// 产物名固定为 AI-Helper-In-Minecraft_<版本>_<游戏版本>.jar（去掉 Loom 自动追加的 -<version>）
 tasks.named('jar') {
     archiveVersion = ''
 }

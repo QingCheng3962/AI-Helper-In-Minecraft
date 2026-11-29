@@ -917,6 +917,30 @@ class AiPlayerGUI:
         ttk.Button(bar, text='刷新统计', command=self._refresh_qa).pack(side='left', padx=4)
         self.qa_info = ttk.Label(qa, text='题库：-', foreground='#888888')
         self.qa_info.pack(anchor='w', padx=4, pady=(4, 0))
+        # ---------------- 聊天记录网页（/chat） ----------------
+        chatlog = ttk.LabelFrame(
+            sc.inner,
+            text='聊天记录网页（/chat）：所有玩家发言 + 服务器公告，按天保存到 chat/data/',
+            padding=8)
+        chatlog.pack(fill='x', pady=(8, 0))
+        cl_row = ttk.Frame(chatlog)
+        cl_row.pack(fill='x')
+        self.var_chatlog_enabled = tk.BooleanVar(value=True)
+        ttk.Checkbutton(cl_row, text='启用聊天记录', variable=self.var_chatlog_enabled).pack(
+            side='left', padx=4)
+        self.var_chatlog_base = tk.StringVar(value='')
+        ttk.Label(cl_row, text='公网地址').pack(side='left', padx=(10, 2))
+        ttk.Entry(cl_row, textvariable=self.var_chatlog_base, width=36).pack(side='left')
+        cl_bar = ttk.Frame(chatlog)
+        cl_bar.pack(fill='x', pady=(6, 0))
+        ttk.Button(cl_bar, text='保存聊天记录设置', command=self._on_save_chatlog).pack(
+            side='left', padx=4)
+        ttk.Button(cl_bar, text='打开聊天记录网页', command=self._on_open_chat_page).pack(
+            side='left', padx=4)
+        ttk.Button(cl_bar, text='刷新统计', command=self._refresh_chatlog_info).pack(
+            side='left', padx=4)
+        self.chatlog_info = ttk.Label(chatlog, text='', foreground='#888888')
+        self.chatlog_info.pack(anchor='w', padx=4, pady=(4, 0))
 
 
         # ---------------- 视频推荐 ----------------
@@ -1403,6 +1427,33 @@ class AiPlayerGUI:
             title = current.get('q') if current else '（当前没有题目）'
             self.qa_info.config(text='题库：%d 题 ｜ 当前：%s' % (count, title))
         except Exception:
+            pass
+
+    # ---------------- 聊天记录网页 ----------------
+    def _on_save_chatlog(self) -> None:
+        cfg = self.controller.config
+        cl = cfg.chatlog
+        cl.enabled = bool(self.var_chatlog_enabled.get())
+        cl.publicBase = (self.var_chatlog_base.get() or '').strip()
+        cl.validate()
+        if not cfg.save():
+            self._append_log('聊天记录设置保存失败（磁盘/权限？）。', 'error')
+            return
+        self._refresh_chatlog_info()
+        self._append_log('聊天记录设置已保存。', 'info')
+
+    def _on_open_chat_page(self) -> None:
+        import webbrowser
+        webbrowser.open(self.controller.chat_page_url())
+
+    def _refresh_chatlog_info(self) -> None:
+        try:
+            stats = self.controller.chat_log.stats()
+            self.chatlog_info.config(
+                text='已记录 %d 条（玩家 %d 人）｜ %s ｜ 数据：%s'
+                     % (stats['entries'], stats['players'],
+                        self.controller.chat_page_url(), stats['dir']))
+        except Exception:  # noqa: BLE001
             pass
 
     def _build_roster_tab(self) -> None:
@@ -2671,6 +2722,10 @@ class AiPlayerGUI:
         self.var_qa_threshold.set(str(qa_cfg.fuzzyThreshold))
         self.var_qa_wrong.set(qa_cfg.wrongMessage)
         self.var_qa_wrong_once.set(bool(getattr(qa_cfg, 'wrongPublicOnce', True)))
+        cl_cfg = cfg.chatlog
+        self.var_chatlog_enabled.set(bool(cl_cfg.enabled))
+        self.var_chatlog_base.set(cl_cfg.publicBase or '')
+        self._refresh_chatlog_info()
         self.var_qa_correct.set(qa_cfg.correctMessage)
         self.var_qa_timeoutmsg.set(qa_cfg.timeoutMessage)
         self.qa_rewards_box.delete('1.0', 'end')

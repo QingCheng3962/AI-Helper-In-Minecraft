@@ -235,6 +235,133 @@ class _PhotoHTTPServer(ThreadingHTTPServer):
         self.photo = photo
 
 
+
+# ----------------------------------------------------------------------
+# 网页：/chat（聊天记录）与 /pic（QQ 图片）
+# ----------------------------------------------------------------------
+_CHAT_CSS = """
+:root{--bg:#05060b;--panel:rgba(14,16,24,.72);--brd:rgba(255,255,255,.08);--txt:#e6e9f0;--dim:#8b93a7;--acc:#58a6ff;--ok:#7ee787}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{min-height:100vh;background:radial-gradient(60vmax 60vmax at 12% 8%,rgba(70,40,150,.40),transparent 62%),radial-gradient(56vmax 56vmax at 88% 18%,rgba(10,110,125,.32),transparent 62%),radial-gradient(64vmax 64vmax at 62% 96%,rgba(120,25,90,.32),transparent 64%),var(--bg);color:var(--txt);font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,"Noto Sans SC",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:0 18px 40px}
+header{position:sticky;top:0;z-index:9;padding:18px 20px 14px;margin:0 -18px 16px;background:rgba(7,9,16,.92);border-bottom:1px solid var(--brd);backdrop-filter:blur(6px)}
+h1{margin:0;font-size:22px;letter-spacing:.5px}
+.sub{margin-top:6px;font-size:12px;color:var(--dim)}
+.tools{display:flex;gap:10px;align-items:center;margin-top:10px}
+.tools a{color:var(--acc);text-decoration:none;font-size:13px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}
+.tools a:hover{background:rgba(88,166,255,.12)}
+.tools .live{margin-left:auto;font-size:12px;color:var(--ok)}
+#list{display:flex;flex-direction:column;gap:8px}
+.msg{background:var(--panel);border:1px solid var(--brd);border-radius:12px;padding:10px 12px;line-height:1.5;word-break:break-word;animation:in .18s ease-out}
+@keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.meta{font-size:12px;color:var(--dim);margin-bottom:3px;display:flex;gap:8px;align-items:center}
+.who{color:var(--acc);font-weight:600}
+.kind-server .who{color:var(--ok)}
+.kind-server{background:rgba(126,231,135,.06)}
+.text{white-space:pre-wrap}
+.foot{margin-top:18px;text-align:center;color:var(--dim);font-size:12px}
+.scroll-btn{position:fixed;right:18px;bottom:18px;display:none;background:rgba(88,166,255,.9);color:#06121f;border:0;border-radius:999px;padding:10px 16px;font-weight:600;cursor:pointer;box-shadow:0 8px 24px -8px #000}
+"""
+_CHAT_JS = """
+(function(){
+  var last=0, nearBottom=true, loading=false;
+  var list=document.getElementById('list');
+  var btn=document.getElementById('toBottom');
+  function fmt(t){
+    var d=new Date(t*1000);
+    function p(n){return (n<10?'0':'')+n}
+    return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+  }
+  function add(m){
+    var el=document.createElement('div');
+    el.className='msg kind-'+m.kind;
+    var who=m.kind==='server'?'服务器':m.player;
+    el.innerHTML='<div class="meta"><span class="who"></span><span class="time"></span></div><div class="text"></div>';
+    el.querySelector('.who').textContent=who||'未知';
+    el.querySelector('.time').textContent=fmt(m.t);
+    el.querySelector('.text').textContent=m.text;
+    list.appendChild(el);
+  }
+  function isNearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-90;}
+  window.addEventListener('scroll',function(){nearBottom=isNearBottom();btn.style.display=nearBottom?'none':'block';});
+  btn.addEventListener('click',function(){window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});nearBottom=true;});
+  function poll(){
+    if(loading) return;
+    loading=true;
+    fetch('/chat/data?since='+last+'&limit=300',{cache:'no-store'})
+      .then(function(r){return r.json()})
+      .then(function(d){
+        if(d&&d.ok&&d.messages&&d.messages.length){
+          var stick=isNearBottom();
+          d.messages.forEach(function(m){add(m);last=m.id;});
+          if(stick) window.scrollTo(0,document.body.scrollHeight);
+        }
+        if(d&&d.last_id) last=Math.max(last,d.last_id);
+      }).catch(function(){}).then(function(){loading=false;setTimeout(poll,2000);});
+  }
+  poll();
+})();
+"""
+
+def build_chat_html(title: str) -> bytes:
+    title = str(title or '服务器聊天记录')
+    import html as _html
+    title_html = _html.escape(title)
+    page = f"""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title_html}</title><style>{_CHAT_CSS}</style></head>
+<body><main>
+<header><h1>{title_html}</h1>
+<div class="sub">玩家发言与服务器公告 · 自动实时更新（向上翻看时不会被拉回底部）</div>
+<div class="tools"><a href="/pic">QQ 图片</a><a href="/chat">刷新</a><span class="live">● 实时</span></div>
+</header>
+<div id="list"></div>
+<div class="foot">AI Helper In Minecraft · /chat</div>
+</main>
+<button class="scroll-btn" id="toBottom">回到最新 ↓</button>
+<script>{_CHAT_JS}</script>
+</body></html>"""
+    return page.encode('utf-8')
+
+
+_PIC_CSS = """
+:root{--bg:#05060b;--panel:rgba(14,16,24,.72);--brd:rgba(255,255,255,.08);--txt:#e6e9f0;--dim:#8b93a7;--acc:#58a6ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(60vmax 60vmax at 15% 6%,rgba(70,40,150,.35),transparent 60%),radial-gradient(50vmax 50vmax at 90% 20%,rgba(10,110,125,.28),transparent 60%),var(--bg);color:var(--txt);font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:0 18px 40px}
+header{position:sticky;top:0;z-index:5;padding:18px 20px 14px;margin:0 -18px 16px;background:rgba(7,9,16,.92);border-bottom:1px solid var(--brd)}
+h1{margin:0;font-size:22px}.sub{margin-top:6px;font-size:12px;color:var(--dim)}
+.tools a{color:var(--acc);text-decoration:none;font-size:13px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px;margin-right:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.card{background:var(--panel);border:1px solid var(--brd);border-radius:12px;overflow:hidden}
+.card a{display:block;aspect-ratio:1/1;background:#0b0f18}
+.card img{width:100%;height:100%;object-fit:cover;display:block}
+.card .cap{padding:6px 8px;font-size:12px;color:var(--dim);display:flex;justify-content:space-between}
+.empty{color:var(--dim);padding:40px;text-align:center}
+"""
+
+def build_pic_html(items) -> bytes:
+    cards = []
+    for it in items:
+        url = '/pic/' + str(it.get('number')) + (it.get('ext') or '')
+        cards.append(
+            '<div class="card"><a href="' + url + '" target="_blank" rel="noopener">'
+            '<img loading="lazy" src="' + url + '" alt="QQ 图片"></a>'
+            '<div class="cap"><span>#' + str(it.get('number')) + '</span><span>'
+            + str(it.get('name') or '') + '</span></div></div>')
+    body = '\n'.join(cards) if cards else '<div class="empty">还没有 QQ 图片</div>'
+    page = f"""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QQ 图片 · AI Helper In Minecraft</title><style>{_PIC_CSS}</style></head>
+<body><main>
+<header><h1>QQ 图片</h1><div class="sub">图片路径 /pic/picNumber.ext · 按序号访问原图</div>
+<div class="tools"><a href="/chat">聊天记录</a><a href="/pic">刷新</a></div></header>
+<div class="grid">{body}</div>
+</main></body></html>"""
+    return page.encode('utf-8')
+
+
 class _PhotoHandler(BaseHTTPRequestHandler):
     server_version = 'aafm-photo/1.1'
     protocol_version = 'HTTP/1.0'
@@ -394,6 +521,19 @@ class _PhotoHandler(BaseHTTPRequestHandler):
             self._serve_file()
             return
 
+        if path in ('/chat', '/chat/'):
+            self._serve_chat_page()
+            return
+        if path == '/chat/data':
+            self._serve_chat_data()
+            return
+        if path in ('/pic', '/pic/'):
+            self._serve_pic_page()
+            return
+        if path.startswith('/pic/'):
+            self._serve_pic_file(path[len('/pic/'):])
+            return
+
         if path == '/health':
             self._json(200, {'ok': True, **self.photo.stats()})
             return
@@ -453,6 +593,63 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             pass
 
+    # -------------------------- 网页 --------------------------
+    def _send_bytes(self, body: bytes, content_type: str, status: int = 200) -> None:
+        self.send_response(status)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self._cors()
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+
+    def _serve_chat_page(self):
+        title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
+        self._send_bytes(build_chat_html(title), 'text/html; charset=utf-8')
+
+    def _serve_chat_data(self):
+        store = getattr(self.photo, 'chat_log', None)
+        if store is None:
+            self._json(200, {'ok': True, 'last_id': 0, 'messages': []})
+            return
+        since = self._int_param('since', 0, 0, 2 ** 62)
+        limit = self._int_param('limit', 300, 1, 1000)
+        try:
+            messages = store.since(since, limit)
+            last_id = store.last_id
+        except Exception:  # noqa: BLE001
+            messages, last_id = [], 0
+        self._json(200, {'ok': True, 'last_id': last_id, 'messages': messages})
+
+    def _serve_pic_page(self):
+        try:
+            items = self.photo.pic_items()
+        except Exception:  # noqa: BLE001
+            items = []
+        self._send_bytes(build_pic_html(items), 'text/html; charset=utf-8')
+
+    def _serve_pic_file(self, rest: str):
+        name = self.photo.pic_name_by_number(rest)
+        if not name:
+            self.send_error(404, 'Not Found')
+            return
+        full = os.path.abspath(os.path.join(PHOTO_DIR, name))
+        base = os.path.abspath(PHOTO_DIR)
+        if not full.startswith(base + os.sep) or not os.path.isfile(full):
+            self.send_error(404, 'Not Found')
+            return
+        ctype = mimetypes.guess_type(full)[0] or 'application/octet-stream'
+        try:
+            with open(full, 'rb') as fh:
+                body = fh.read()
+        except OSError:
+            self.send_error(404, 'Not Found')
+            return
+        self._send_bytes(body, ctype)
+
     def log_message(self, *args):  # silence default logging
         pass
 
@@ -474,6 +671,12 @@ class PhotoServer:
         self.instance = uuid.uuid4().hex
         #: 点歌 API 回调（由 Controller 注入；None = 未启用）
         self.song_request = None
+        #: 聊天记录存储（由 Controller 注入；None = 不记录）
+        self.chat_log = None
+        self.chat_title = '服务器聊天记录'
+        #: 图片序号（/pic/picNumber.ext）
+        self._pic_numbers: Dict[int, str] = {}
+        self._pic_seq = 0
         self.song_join = None
         self.song_state = None
         self.song_listeners = None
@@ -515,6 +718,32 @@ class PhotoServer:
     # ------------------------------------------------------------------
     # QQ message store (memory ring buffer, newest last)
     # ------------------------------------------------------------------
+    # -------------------- /pic（QQ 图片）--------------------
+    def pic_items(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            items = []
+            for num in sorted(self._pic_numbers, reverse=True):
+                name = self._pic_numbers[num]
+                ext = os.path.splitext(name)[1].lower()
+                if not ext:
+                    ext = '.png'
+                items.append({'number': num, 'name': name, 'ext': ext})
+            return items
+
+    def pic_name_by_number(self, rest: str) -> str:
+        stem = str(rest or '').split('?', 1)[0]
+        number = re.match(r'^(\d+)', stem)
+        if not number:
+            return ''
+        with self._lock:
+            name = self._pic_numbers.get(int(number.group(1)))
+        if not name:
+            return ''
+        suffix = os.path.splitext(name)[1].lower()
+        if suffix and not stem.lower().endswith(suffix):
+            return ''
+        return name
+
     def _public_url(self, name: str) -> str:
         rel = PHOTO_PREFIX + name
         return (self.public_base + rel) if self.public_base else rel
@@ -563,6 +792,9 @@ class PhotoServer:
             }
             self._events.append(event)
             for name in names:
+                if name not in self._pic_numbers.values():
+                    self._pic_seq += 1
+                    self._pic_numbers[self._pic_seq] = name
                 self._images.append({
                     'name': name,
                     'event_id': self._seq,

@@ -36,7 +36,7 @@ CSC = Path(r'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
 NODE_EXE = Path(r'C:\Program Files\nodejs\node.exe')
 NPM_CMD = Path(r'C:\Program Files\nodejs\npm.cmd')
 NAPCAT_DIR = ROOT / 'NapCat'
-MOD_VERSION = '0.3.8'
+MOD_VERSION = '0.3.9'
 MAGIC = b'AAFMINS1'
 FOOTER = 48
 
@@ -113,7 +113,8 @@ def stage_app() -> None:
     mod_dist = ROOT / 'mc-song-mod' / 'dist'
     if mod_dist.is_dir():
         (PAYLOAD / 'Mod').mkdir(parents=True, exist_ok=True)
-        for jar in sorted(mod_dist.glob('Song_*.jar')):
+        mod_jars = sorted(mod_dist.glob('AI-Helper-In-Minecraft_*.jar')) or sorted(mod_dist.glob('Song_*.jar'))
+    for jar in mod_jars:
             shutil.copy2(jar, PAYLOAD / 'Mod' / jar.name)
         mod_readme = ROOT / 'mc-song-mod' / 'README.md'
         if mod_readme.is_file():
@@ -350,7 +351,7 @@ def verify(output: Path) -> None:
     checks = ['main.py', 'AIHelper.exe', 'runtime/python/python.exe',
               'runtime/python/Lib/tkinter/__init__.py',
               'runtime/node/node.exe', 'node_modules/mineflayer/package.json',
-              'aafm_py/gui_ctk.py', 'Mod/Song_0.1.0_1.21.11.jar']
+              'aafm_py/gui_ctk.py', 'Mod/AI-Helper-In-Minecraft_0.3.9_1.21.11.jar']
     missing = [name for name in checks if not (target / name).exists()]
     if missing:
         raise SystemExit('安装后缺少文件：' + ', '.join(missing))

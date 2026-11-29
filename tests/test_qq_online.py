@@ -39,6 +39,7 @@ class QqToolCommandTest(unittest.TestCase):
         ctrl._qq = _FakeQq()
         ctrl._post_ui = lambda _ev: None
         ctrl.refresh_player_list = lambda wait=0: list(players)
+        ctrl.player_list_fresh = lambda: True
         ctrl.config = SimpleNamespace(qq=SimpleNamespace(toolTrigger=trigger))
         return ctrl
 

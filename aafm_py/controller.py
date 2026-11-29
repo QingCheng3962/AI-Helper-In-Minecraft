@@ -189,6 +189,8 @@ class Controller:
         self._player_list: List[str] = []
         self._players_req_at: float = 0.0
         self._players_got_at: float = 0.0
+        self._players_req_seq: int = 0
+        self._players_req_id: int = 0
         self._mass_running: bool = False
         # 媒体自动清理（每小时最多跑一次）
         self._last_media_cleanup: float = 0.0
@@ -217,6 +219,12 @@ class Controller:
         self._qq_nicknames: Dict[str, str] = {}
         self._load_qq_accounts()
         self._photo = PhotoServer()
+        # ---- 聊天记录（/chat）：所有玩家发言 + 服务器公告 ----
+        from .chatlog import ChatLogStore
+        self.chat_log = ChatLogStore(max_entries=getattr(self.config.chatlog, 'maxEntries', 50000))
+        self._photo.chat_log = self.chat_log
+        self._photo.chat_title = getattr(self.config.chatlog, 'pageTitle', '服务器聊天记录')
+        self._chat_dedupe: Dict[str, float] = {}
         # ---- 问答（聊天抢答）：SQLite 题库/记录 + 出题状态机 ----
         from .quiz import QuizStore, QuizEngine
         self.quiz_store = QuizStore(Path(BASE_DIR) / 'quiz.db') if 'Path' in globals() else QuizStore(__import__('pathlib').Path(BASE_DIR) / 'quiz.db')
@@ -1466,6 +1474,8 @@ class Controller:
         if cfg.imageAsLink or cfg.webApiEnabled:
             try:
                 self._public_base_cache = ''
+                self._photo.chat_log = self.chat_log
+                self._photo.chat_title = getattr(self.config.chatlog, 'pageTitle', '服务器聊天记录')
                 self._photo.start(cfg.imageHttpHost, cfg.imageHttpPort,
                                   token=cfg.webApiToken,
                                   public_base=cfg.imagePublicBase)
@@ -1676,8 +1686,9 @@ class Controller:
 
     def _qq_online_reply(self) -> str:
         if not self._engine.running:
-            return '机器人未连接游戏服务器，暂时查不到在线玩家。'
-        players = self.refresh_player_list(wait=1.5)
+            return '机器人不在线（未连接游戏服务器），暂时查不到在线玩家。'
+        players = self.refresh_player_list(wait=3.0)
+        fresh = self.player_list_fresh()
         me = (self._bot_username or '').strip().lower()
         names = []
         for name in players:
@@ -1688,8 +1699,11 @@ class Controller:
                 names.append(name)
         names.sort(key=str.lower)
         if names:
-            return f'在线玩家（{len(names)}）：' + '、'.join(names)
-        return '当前没有其他在线玩家。'
+            text = f'在线玩家（{len(names)}）：' + '、'.join(names)
+            if not fresh:
+                text += '\n（服务器未及时返回最新名单，可能过期）'
+            return text
+        return '当前没有其他在线玩家。' if fresh else '没拿到最新在线名单（服务器未及时返回），请稍后再试。'
 
     def _qq_usage(self) -> str:
         t = self._qq_tool_trigger()
@@ -2509,21 +2523,30 @@ class Controller:
     # ------------------------------------------------------------------
     # 群发私聊：把一句话 /msg 给所有在线玩家（GUI「杂项」页的输入框 + 按钮）
     # ------------------------------------------------------------------
-    def refresh_player_list(self, wait: float = 1.2) -> List[str]:
-        """请引擎报一份在线名单（连不上/超时就用缓存里上次的）。"""
+    def refresh_player_list(self, wait: float = 3.0) -> List[str]:
+        """请引擎报一份在线名单；等引擎针对本次请求返回（带 reqId），超时才用缓存。"""
         try:
             eng = self._engine
             if eng is not None and eng.running:
+                self._players_req_seq += 1
+                req_id = self._players_req_seq
                 self._players_req_at = time.time()
-                eng.send({'type': 'listPlayers'})
+                self._players_req_id = 0
+                eng.send({'type': 'listPlayers', 'reqId': req_id})
                 deadline = time.time() + max(0.0, float(wait))
                 while time.time() < deadline:
-                    if self._players_got_at > self._players_req_at:
+                    if self._players_req_id == req_id:
                         break
-                    time.sleep(0.1)
+                    time.sleep(0.05)
         except Exception:  # noqa: BLE001
             pass
         return list(self._player_list)
+
+    def player_list_fresh(self) -> bool:
+        """最近一次 refresh_player_list 是否真的拿到了本次请求的实时名单。"""
+        return (self._players_req_id > 0
+                and self._players_req_id == self._players_req_seq
+                and self._players_got_at >= self._players_req_at)
 
     def mass_message(self, text: str, gap: Optional[float] = None,
                      background: bool = True):
@@ -2951,6 +2974,66 @@ class Controller:
             return [_compile_trigger(part) for part in _split_top_level_commas(regex)]
         except Exception:  # noqa: BLE001
             return []
+
+    # ------------------------------------------------------------------
+    # 聊天记录网页（/chat）
+    # ------------------------------------------------------------------
+    def _record_chat(self, kind: str, player: str, text: str) -> None:
+        try:
+            if not getattr(self.config.chatlog, 'enabled', True):
+                return
+            text = re.sub(r'§.', '', str(text or '')).strip()
+            if not text:
+                return
+            if kind == 'player' and self._is_self_name(player):
+                return
+            # 服务器会把玩家聊天当系统消息重播：3 秒内相同内容只记一次
+            now = time.time()
+            last = self._chat_dedupe.get(text)
+            if last is not None and now - last < 3.0:
+                return
+            self._chat_dedupe[text] = now
+            if len(self._chat_dedupe) > 200:
+                for k in list(self._chat_dedupe)[:100]:
+                    self._chat_dedupe.pop(k, None)
+            self.chat_log.record(kind, player, text)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def chat_page_url(self) -> str:
+        base = str(getattr(self.config.chatlog, 'publicBase', '') or '').strip().rstrip('/')
+        if base:
+            return base + '/chat'
+        try:
+            qq_cfg = getattr(self.config, 'qq', None)
+            port = int(getattr(qq_cfg, 'imageHttpPort', 8767) or 8767)
+        except (TypeError, ValueError):
+            port = 8767
+        return 'http://127.0.0.1:%d/chat' % port
+
+    def _maybe_chatlog_chat(self, player: str, content: str, raw: str = '') -> bool:
+        """<触发词>聊天记录 → 私聊发聊天记录网页链接。"""
+        if self._is_self_name(player):
+            return False
+        if not getattr(self.config.chatlog, 'enabled', True):
+            return False
+        text = (content or raw or '').strip()
+        if not text:
+            return False
+        for pattern in self._quiz_trigger_patterns():
+            try:
+                m = pattern.search(text)
+            except Exception:  # noqa: BLE001
+                m = None
+            if not m:
+                continue
+            rest = text[m.end():].strip().replace(' ', '').lower()
+            if rest in ('聊天记录', '聊天记录网页', '聊天网页', '历史记录', '网页记录'):
+                url = self.chat_page_url()
+                self._quiz_private(player, '聊天记录网页：' + url)
+                return True
+            return False
+        return False
 
     def _maybe_quiz_chat(self, player: str, content: str, raw: str = '') -> bool:
         """抢答/出题/记录。返回 True 表示这条消息已被问答处理。"""
@@ -4119,6 +4202,7 @@ class Controller:
             raw = ev.get('raw') or ''
             if raw.strip():
                 self._post_ui({'kind': 'log', 'level': 'server', 'message': raw})
+                self._record_chat('server', '', raw)
                 if self.ai_player:
                     try:
                         self.ai_player.on_server_message(raw)
@@ -4137,6 +4221,10 @@ class Controller:
                            'private': bool(private)})
             self._queue_mc_receipt('private' if private else 'chat',
                                    player, content)
+            if not private:
+                self._record_chat('player', player, content)
+            if not private and self._maybe_chatlog_chat(player, content, raw):
+                return
             if not private and self._check_reconnect_triggers(raw or content):
                 return
             if not private and self._maybe_relay_mc_to_qq(player, content):
@@ -4195,6 +4283,7 @@ class Controller:
             players = ev.get('players') or []
             self._player_list = [str(p) for p in players if str(p or '').strip()]
             self._players_got_at = time.time()
+            self._players_req_id = int(ev.get('reqId') or 0)
             self._post_ui({'kind': 'players', 'players': list(self._player_list)})
         elif event == 'kicked':
             was_connected = self._connected

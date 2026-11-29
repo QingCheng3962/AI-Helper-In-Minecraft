@@ -39,7 +39,7 @@ from .config import PromptTemplateManager
 from .controller import Controller
 
 APP_TITLE = 'aafm AI 玩家'
-VERSION = 'v0.3.8'
+VERSION = 'v0.3.9'
 
 LEVEL_COLORS = {
     'error': '#ff6b6b',
@@ -263,6 +263,20 @@ class CtkApp:
                 side='left', padx=4, pady=4)
         self.qa_info = ctk.CTkLabel(qa, text='题库：-', text_color='#90a4ae', anchor='w')
         self.qa_info.pack(anchor='w', padx=16, pady=(0, 6))
+        # ---- 聊天记录网页（/chat）----
+        chatlog = self._section(tab, '聊天记录网页（/chat）：所有玩家发言 + 服务器公告')
+        self.var_chatlog_enabled = ctk.BooleanVar(value=True)
+        self.var_chatlog_base = ctk.StringVar(value='')
+        self._check(chatlog, '启用聊天记录（按天写入 chat/data/，网页实时查看）', self.var_chatlog_enabled)
+        self._field(chatlog, '公网地址（空=本机）', self.var_chatlog_base, 360)
+        chatlog_bar = ctk.CTkFrame(chatlog)
+        chatlog_bar.pack(fill='x', padx=12, pady=4)
+        ctk.CTkButton(chatlog_bar, text='保存聊天记录设置', width=150,
+                      command=self._save_chatlog).pack(side='left', padx=4)
+        ctk.CTkButton(chatlog_bar, text='打开聊天记录网页', width=150,
+                      command=self._open_chat_page).pack(side='left', padx=4)
+        self.chatlog_info = ctk.CTkLabel(chatlog, text='', text_color='#90a4ae', anchor='w')
+        self.chatlog_info.pack(anchor='w', padx=16, pady=(0, 6))
 
     # ------------------------------------------------------------------
     # 问答（杂项页）
@@ -382,6 +396,30 @@ class CtkApp:
         cfg.save()
         self._refresh_qa()
         self._append_log('问答设置已保存。', 'info')
+
+    def _save_chatlog(self) -> None:
+        cfg = self.controller.config
+        cl = cfg.chatlog
+        cl.enabled = bool(self.var_chatlog_enabled.get())
+        cl.publicBase = (self.var_chatlog_base.get() or '').strip()
+        cl.validate()
+        cfg.save()
+        self._refresh_chatlog_info()
+        self._append_log('聊天记录设置已保存。', 'info')
+
+    def _open_chat_page(self) -> None:
+        import webbrowser
+        webbrowser.open(self.controller.chat_page_url())
+
+    def _refresh_chatlog_info(self) -> None:
+        try:
+            stats = self.controller.chat_log.stats()
+            url = self.controller.chat_page_url()
+            self.chatlog_info.configure(
+                text='已记录 %d 条（玩家 %d 人）｜ %s ｜ 数据：%s'
+                     % (stats['entries'], stats['players'], url, stats['dir']))
+        except Exception:  # noqa: BLE001
+            pass
 
     def _on_qa_ask(self) -> None:
         status = self.controller.quiz.ask_public(manual=True)
@@ -907,6 +945,8 @@ class CtkApp:
         relay = self._section(tab, '双向转发')
         self._check(relay, 'QQ → MC（群消息发到游戏公屏）', self.var_qq_to_mc)
         self._field(relay, '群号(逗号分隔)', self.var_qq_groups, 300)
+        self.var_qq_tool_trigger = ctk.StringVar(value='[AI工具]')
+        self._field(relay, '群内工具触发词', self.var_qq_tool_trigger, 200)
         self._check(relay, 'MC → QQ（公屏以触发词开头时转发到群）', self.var_mc_to_qq)
         self._field(relay, 'MC 触发词', self.var_mc_trigger, 160)
         ctk.CTkButton(tab, text='保存 QQ 设置', width=130,
@@ -921,6 +961,7 @@ class CtkApp:
         self.var_qq_url.set(endpoint.url or 'ws://127.0.0.1:3001')
         self.var_qq_token.set(endpoint.accessToken or '')
         self.var_qq_groups.set(','.join(cfg.groups or []))
+        self.var_qq_tool_trigger.set(getattr(cfg, 'toolTrigger', '[AI工具]') or '[AI工具]')
         self.var_qq_to_mc.set(bool(cfg.qqToMcEnabled))
         self.var_mc_to_qq.set(bool(cfg.mcToQqEnabled))
         self.var_mc_trigger.set(cfg.mcTrigger or '[sentQ]')
@@ -1194,6 +1235,11 @@ class CtkApp:
         self.qa_rewards_box.delete('1.0', 'end')
         self.qa_rewards_box.insert('end', '\n'.join(qa_cfg.rewards or []))
         self._refresh_qa()
+        # --- 聊天记录网页 ---
+        cl_cfg = cfg.chatlog
+        self.var_chatlog_enabled.set(bool(cl_cfg.enabled))
+        self.var_chatlog_base.set(cl_cfg.publicBase or '')
+        self._refresh_chatlog_info()
         # --- 杂项 / 外观 ---
         misc = cfg.misc
         source_labels = {'anime': '番剧追番榜', 'home': 'B 站首页推荐',
@@ -1275,6 +1321,7 @@ class CtkApp:
         endpoint.mode = mode if mode in ('forward', 'reverse') else 'forward'
         endpoint.url = (self.var_qq_url.get() or '').strip() or 'ws://127.0.0.1:3001'
         endpoint.accessToken = (self.var_qq_token.get() or '').strip()
+        qq.toolTrigger = (self.var_qq_tool_trigger.get() or '').strip() or '[AI工具]'
         qq.groups = [g.strip() for g in re.split(r'[,，\s]+',
                                                 self.var_qq_groups.get() or '') if g.strip()]
         qq.qqToMcEnabled = bool(self.var_qq_to_mc.get())
