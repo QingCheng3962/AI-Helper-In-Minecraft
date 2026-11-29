@@ -1471,7 +1471,7 @@ class Controller:
     def _start_qq(self) -> None:
         self._qq_connected = False
         cfg = self.config.qq
-        if cfg.imageAsLink or cfg.webApiEnabled:
+        if cfg.imageAsLink or cfg.webApiEnabled or getattr(self.config.chatlog, 'enabled', False):
             try:
                 self._public_base_cache = ''
                 self._photo.chat_log = self.chat_log

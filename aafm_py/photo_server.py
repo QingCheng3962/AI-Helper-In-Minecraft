@@ -697,6 +697,7 @@ class PhotoServer:
                 return
             self.stop()
         os.makedirs(PHOTO_DIR, exist_ok=True)
+        self._index_existing_pics()
         self.token = token
         self.public_base = public_base
         self.cors_origin = cors_origin
@@ -704,6 +705,21 @@ class PhotoServer:
         self.host, self.port = host, port
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
         self._thread.start()
+
+    def _index_existing_pics(self) -> None:
+        """把目录里已有的图片也编进 /pic 序号（按修改时间从旧到新）。"""
+        try:
+            files = [f for f in os.scandir(PHOTO_DIR)
+                     if f.is_file() and f.name.lower().endswith(
+                         ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp'))]
+            files.sort(key=lambda f: f.stat().st_mtime)
+            with self._lock:
+                for f in files:
+                    if f.name not in self._pic_numbers.values():
+                        self._pic_seq += 1
+                        self._pic_numbers[self._pic_seq] = f.name
+        except OSError:
+            pass
 
     def stop(self) -> None:
         httpd = self._httpd
