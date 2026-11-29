@@ -57,7 +57,8 @@ class ChatLogStore:
             self._seq = max((int(it.get('id') or 0) for it in self._entries), default=0)
 
     # ------------------------------------------------------------------
-    def record(self, kind: str, player: str, text: str, ts: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    def record(self, kind: str, player: str, text: str, ts: Optional[float] = None,
+               tag: str = '') -> Optional[Dict[str, Any]]:
         text = str(text or '').strip()
         if not text:
             return None
@@ -69,6 +70,7 @@ class ChatLogStore:
                 't': now,
                 'kind': str(kind or 'player'),
                 'player': str(player or ''),
+                'tag': str(tag or ''),
                 'text': text,
             }
             self._entries.append(item)
@@ -83,6 +85,58 @@ class ChatLogStore:
             return item
 
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    def dates(self) -> List[Dict[str, Any]]:
+        """按天归档列表（从磁盘 jsonl 统计，最新在前）。"""
+        days: List[Dict[str, Any]] = []
+        try:
+            for path in self.dir.glob('chat-*.jsonl'):
+                date = path.stem[len('chat-'):]
+                count = 0
+                try:
+                    with path.open('r', encoding='utf-8') as fh:
+                        for line in fh:
+                            if line.strip():
+                                count += 1
+                except OSError:
+                    continue
+                if count:
+                    days.append({'date': date, 'count': count})
+        except OSError:
+            pass
+        days.sort(key=lambda d: d['date'], reverse=True)
+        return days
+
+    def messages_for_date(self, date: str) -> List[Dict[str, Any]]:
+        """读取某一天的玩家发言（只保留玩家消息）。"""
+        date = str(date or '').strip()
+        if not date:
+            return []
+        path = self.dir / ('chat-' + date + '.jsonl')
+        out: List[Dict[str, Any]] = []
+        if path.is_file():
+            try:
+                with path.open('r', encoding='utf-8') as fh:
+                    for line in fh:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            item = json.loads(line)
+                        except (TypeError, ValueError):
+                            continue
+                        if str(item.get('kind') or 'player') == 'player':
+                            out.append(item)
+            except OSError:
+                pass
+        else:
+            with self._lock:
+                out = [it for it in self._entries
+                       if str(it.get('kind') or 'player') == 'player'
+                       and _today(float(it.get('t') or 0)) == date]
+        out.sort(key=lambda it: int(it.get('id') or 0))
+        return out
+
     def since(self, last_id: int, limit: int = 300) -> List[Dict[str, Any]]:
         limit = max(1, min(1000, int(limit or 300)))
         with self._lock:

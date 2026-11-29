@@ -1,0 +1,175 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+  :root{
+    --bg:#05060b;
+    --panel:rgba(14,16,24,.55);
+    --panel-brd:rgba(255,255,255,.09);
+    --txt:#e6e9f0;
+    --dim:#8b93a7;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    min-height:100vh;
+    background:var(--bg);
+    color:var(--txt);
+    font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,"Noto Sans SC",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+
+  /* ---------- liquid dark background (transform-only, no blur/filter) ---------- */
+  .bg{
+    position:fixed; inset:0; z-index:-1; overflow:hidden;
+    pointer-events:none; contain:strict;
+    background:
+      radial-gradient(60vmax 60vmax at 18% 12%, rgba(70,40,150,.42), rgba(70,40,150,0) 62%),
+      radial-gradient(56vmax 56vmax at 86% 22%, rgba(10,110,125,.34), rgba(10,110,125,0) 62%),
+      radial-gradient(64vmax 64vmax at 62% 96%, rgba(120,25,90,.36), rgba(120,25,90,0) 64%),
+      #05060b;
+  }
+  .bg i{
+    position:absolute; display:block; border-radius:50%;
+    opacity:.5; will-change:transform;
+    transform:translate3d(0,0,0);
+    animation:drift 26s ease-in-out infinite;
+  }
+  .g1{width:42vmax;height:42vmax;left:2%;top:-6%;
+      background:radial-gradient(circle at 42% 42%, rgba(96,60,220,.85), rgba(96,60,220,0) 68%);}
+  .g2{width:46vmax;height:46vmax;right:-6%;top:6%;
+      background:radial-gradient(circle at 55% 45%, rgba(20,150,170,.72), rgba(20,150,170,0) 68%);
+      animation-delay:-9s;}
+  .g3{width:40vmax;height:40vmax;left:32%;bottom:-10%;
+      background:radial-gradient(circle at 50% 50%, rgba(180,40,120,.62), rgba(180,40,120,0) 68%);
+      animation-delay:-17s;}
+
+  @keyframes drift{
+    0%  {transform:translate3d(0,0,0) scale(1)}
+    25% {transform:translate3d(6vmax,-4vmax,0) scale(1.12)}
+    50% {transform:translate3d(-4vmax,5vmax,0) scale(.94)}
+    75% {transform:translate3d(5vmax,6vmax,0) scale(1.08)}
+    100%{transform:translate3d(0,0,0) scale(1)}
+  }
+
+  /* static flowing sheen + vignette (no animation, no blend) */
+  .sheen{
+    position:fixed; inset:0; z-index:-1; pointer-events:none; opacity:.35;
+    background:repeating-linear-gradient(115deg,
+      rgba(255,255,255,0) 0px, rgba(255,255,255,0) 40px,
+      rgba(160,190,255,.05) 41px, rgba(255,255,255,0) 43px);
+    contain:strict;
+  }
+  .vignette{
+    position:fixed; inset:0; z-index:-1; pointer-events:none;
+    background:radial-gradient(ellipse at 50% 0%,rgba(0,0,0,0) 34%,rgba(0,0,0,.7) 100%);
+  }
+
+  /* ---------- layout ---------- */
+  main{max-width:1000px;margin:0 auto;padding:40px 20px 80px}
+  header{
+    position:sticky; top:0; z-index:5;
+    margin:-40px -20px 22px; padding:26px 24px 20px;
+    background:#070910;
+    border-bottom:1px solid rgba(255,255,255,.08);
+    box-shadow:0 12px 24px -18px rgba(0,0,0,.9);
+  }
+  h1{
+    margin:0 0 6px; font-size:26px; letter-spacing:.5px;
+    background:linear-gradient(90deg,#9db4ff,#c9a6ff 45%,#7ff0e0);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+    display:inline-block;
+  }
+  .subtitle{margin:0;color:var(--dim);font-size:13px}
+  .stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .stat{
+    font-size:12px;color:#cfd6e6;
+    padding:5px 11px;border-radius:999px;
+    background:rgba(255,255,255,.05);
+    border:1px solid var(--panel-brd);
+  }
+  .stat b{color:#fff;font-weight:600}
+
+  .chat{
+    display:flex; flex-direction:column; gap:2px;
+    border-radius:16px;
+    background:linear-gradient(180deg,rgba(12,14,22,.62),rgba(12,14,22,.5));
+    border:1px solid var(--panel-brd);
+    box-shadow:0 20px 60px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.05);
+    padding:10px;
+  }
+
+  .msg{
+    --h:210;
+    position:relative;
+    padding:7px 12px 7px 14px;
+    border-radius:9px;
+    line-height:1.6;
+    font-size:14.5px;
+    overflow-wrap:anywhere;
+  }
+  .msg::before{
+    content:""; position:absolute; left:3px; top:9px; bottom:9px;
+    width:3px; border-radius:3px;
+    background:hsl(var(--h) 85% 65%);
+    opacity:0;
+  }
+  .msg:hover{background:hsl(var(--h) 85% 65% / .07)}
+  .msg:hover::before{opacity:.9}
+
+  .time{
+    font-family:"Cascadia Mono",Consolas,"Courier New",monospace;
+    font-size:11.5px; color:#6f7893; margin-right:9px; white-space:nowrap;
+  }
+  .name{
+    font-weight:700;
+    color:hsl(var(--h) 88% 72%);
+  }
+  .tag{
+    display:inline-block;
+    font-size:11px; line-height:1;
+    padding:3px 7px; margin-right:6px;
+    border-radius:6px;
+    color:hsl(var(--h) 55% 80%);
+    background:hsl(var(--h) 60% 60% / .13);
+    border:1px solid hsl(var(--h) 60% 65% / .3);
+    vertical-align:1px;
+  }
+  .text{color:#dde3ef}
+  .sep{color:#59617a;margin:0 7px}
+
+  .empty{padding:40px;text-align:center;color:var(--dim)}
+
+  footer{text-align:center;color:#5b6379;font-size:12px;margin-top:26px}
+  @media (max-width:640px){
+    h1{font-size:21px}
+    .msg{font-size:13.5px;padding:6px 10px}
+    .time{font-size:10.5px;margin-right:6px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .bg i{animation:none}
+  }
+</style>
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <i class="g1"></i><i class="g2"></i><i class="g3"></i>
+  </div>
+  <div class="sheen" aria-hidden="true"></div>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <main>
+    <header>
+      <h1>__TITLE__</h1>
+      <p class="subtitle">__SUBTITLE__</p>
+      <div class="stats">__STATS__</div>
+    </header>
+    <section class="chat">__MESSAGES__</section>
+    <footer>由日志自动生成 · 仅供查看 · 2026-10-01 23:19</footer>
+  </main>
+</body>
+</html>

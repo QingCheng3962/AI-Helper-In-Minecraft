@@ -2978,7 +2978,7 @@ class Controller:
     # ------------------------------------------------------------------
     # 聊天记录网页（/chat）
     # ------------------------------------------------------------------
-    def _record_chat(self, kind: str, player: str, text: str) -> None:
+    def _record_chat(self, kind: str, player: str, text: str, tag: str = '') -> None:
         try:
             if not getattr(self.config.chatlog, 'enabled', True):
                 return
@@ -2996,7 +2996,7 @@ class Controller:
             if len(self._chat_dedupe) > 200:
                 for k in list(self._chat_dedupe)[:100]:
                     self._chat_dedupe.pop(k, None)
-            self.chat_log.record(kind, player, text)
+            self.chat_log.record(kind, player, text, tag=tag)
         except Exception:  # noqa: BLE001
             pass
 
@@ -4202,7 +4202,6 @@ class Controller:
             raw = ev.get('raw') or ''
             if raw.strip():
                 self._post_ui({'kind': 'log', 'level': 'server', 'message': raw})
-                self._record_chat('server', '', raw)
                 if self.ai_player:
                     try:
                         self.ai_player.on_server_message(raw)
@@ -4222,7 +4221,8 @@ class Controller:
             self._queue_mc_receipt('private' if private else 'chat',
                                    player, content)
             if not private:
-                self._record_chat('player', player, content)
+                self._record_chat('player', player, content,
+                                   tag=ev.get('guild') or '')
             if not private and self._maybe_chatlog_chat(player, content, raw):
                 return
             if not private and self._check_reconnect_triggers(raw or content):

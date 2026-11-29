@@ -340,6 +340,151 @@ h1{margin:0;font-size:22px}.sub{margin-top:6px;font-size:12px;color:var(--dim)}
 .empty{color:var(--dim);padding:40px;text-align:center}
 """
 
+
+# ----------------------------------------------------------------------
+# 网页：/chat（按日期列表）与 /chat/<date>（参考页面格式）
+# ----------------------------------------------------------------------
+_CHAT_TEMPLATE = None
+
+
+def _chat_template() -> str:
+    global _CHAT_TEMPLATE
+    if _CHAT_TEMPLATE is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'chat_template.html')
+        try:
+            with open(path, 'r', encoding='utf-8') as fh:
+                _CHAT_TEMPLATE = fh.read()
+        except OSError:
+            _CHAT_TEMPLATE = ('<!DOCTYPE html><html><head><meta charset="utf-8">'
+                              '<title>__TITLE__</title></head><body>'
+                              '<h1>__TITLE__</h1><p>__SUBTITLE__</p><div class="stats">__STATS__</div>'
+                              '<section class="chat">__MESSAGES__</section></body></html>')
+    return _CHAT_TEMPLATE
+
+
+def _chat_esc(value) -> str:
+    import html as _html
+    return _html.escape(str(value if value is not None else ''), quote=True)
+
+
+def _chat_msg_html(m) -> str:
+    tag = str(m.get('tag') or '')
+    name = str(m.get('player') or '')
+    try:
+        from datetime import datetime
+        when = datetime.fromtimestamp(float(m.get('t') or 0)).strftime('%H:%M:%S')
+    except (TypeError, ValueError, OSError):
+        when = '00:00:00'
+    hue = 0
+    for ch in (tag or name):
+        hue = (hue * 31 + ord(ch)) & 0xFFFFFFFF
+    parts = ['<div class="msg" style="--h:%d">' % (hue % 360)]
+    parts.append('<span class="time">%s</span>' % _chat_esc(when))
+    if tag:
+        parts.append('<span class="tag">%s</span>' % _chat_esc(tag))
+    parts.append('<span class="name">%s</span>' % _chat_esc(name))
+    parts.append('<span class="sep">&raquo;</span>')
+    parts.append('<span class="text">%s</span>' % _chat_esc(m.get('text') or ''))
+    parts.append('</div>')
+    return ''.join(parts)
+
+
+def _render_chat_template(title, subtitle, stats, messages) -> bytes:
+    page = _chat_template()
+    page = page.replace('__TITLE__', _chat_esc(title))
+    page = page.replace('__SUBTITLE__', subtitle)
+    page = page.replace('__STATS__', stats)
+    page = page.replace('__MESSAGES__', ''.join(messages))
+    return page.encode('utf-8')
+
+
+def build_chat_index_html(days, title='服务器聊天记录') -> bytes:
+    rows = []
+    total = 0
+    for day in days or []:
+        date = str(day.get('date') or '')
+        count = int(day.get('count') or 0)
+        total += count
+        rows.append('<a class="day" href="/chat/%s">'
+                    '<span class="d">%s</span>'
+                    '<span class="n">%d 条玩家消息</span>'
+                    '<span class="arrow">&rsaquo;</span></a>'
+                    % (_chat_esc(date), _chat_esc(date), count))
+    if rows:
+        body = ('<div class="days">' + ''.join(rows) + '</div>'
+                '<style>.days{display:flex;flex-direction:column;gap:10px;margin-top:8px}'
+                '.day{display:flex;align-items:center;gap:14px;text-decoration:none;'
+                'color:var(--txt);background:var(--panel);border:1px solid var(--panel-brd);'
+                'border-radius:14px;padding:14px 18px}'
+                '.day:hover{border-color:rgba(88,166,255,.45)}'
+                '.day .d{font-size:18px;font-weight:600;color:#9ecbff}'
+                '.day .n{margin-left:auto;color:var(--dim);font-size:13px}'
+                '.day .arrow{color:#58a6ff;font-size:18px}'
+                '.empty{color:var(--dim);text-align:center;padding:48px 12px;'
+                'border:1px dashed var(--panel-brd);border-radius:14px}</style>')
+    else:
+        body = '<div class="empty">还没有聊天记录</div>'
+    stats = ('<span class="stat"><b>%d</b> 天</span>'
+             '<span class="stat"><b>%d</b> 条玩家消息</span>' % (len(rows), total))
+    return _render_chat_template(title, '玩家发言归档 · 点击日期查看当天完整记录',
+                                 stats, [body])
+
+
+def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
+    msgs = [m for m in (messages or []) if str(m.get('kind') or 'player') == 'player']
+    players = []
+    for m in msgs:
+        name = str(m.get('player') or '')
+        if name and name not in players:
+            players.append(name)
+    if msgs:
+        try:
+            from datetime import datetime
+            t0 = datetime.fromtimestamp(float(msgs[0].get('t') or 0)).strftime('%H:%M:%S')
+            t1 = datetime.fromtimestamp(float(msgs[-1].get('t') or 0)).strftime('%H:%M:%S')
+            span = '<span class="stat">时间跨度 <b>%s - %s</b></span>' % (t0, t1)
+        except (TypeError, ValueError, OSError):
+            span = ''
+    else:
+        span = ''
+    stats = ('<span class="stat"><b>%d</b> 条消息</span>'
+             '<span class="stat"><b>%d</b> 位玩家</span>%s'
+             % (len(msgs), len(players), span))
+    subtitle = '从 Minecraft 日志中提取的玩家发言 · ' + _chat_esc(date)
+    body = [_chat_msg_html(m) for m in msgs] or ['<div class="empty">当天没有玩家发言</div>']
+    if msgs:
+        import json as _json
+        last_id = int(msgs[-1].get('id') or 0)
+        extra = ('<script>window.__CHAT_DATE__=%s;window.__CHAT_LAST__=%d;</script>'
+                 '<script>(function(){var last=%d,near=true,busy=false;'
+                 'var list=document.querySelector("section.chat");'
+                 'window.addEventListener("scroll",function(){'
+                 'near=(window.innerHeight+window.scrollY)>=document.body.scrollHeight-90;});'
+                 'function p(n){return (n<10?"0":"")+n}'
+                 'function fmt(t){var d=new Date(t*1000);return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds());}'
+                 'function add(m){var el=document.createElement("div");el.className="msg";'
+                 'var h=0,src=String(m.tag||m.player||"");for(var i=0;i<src.length;i++){h=(h*31+src.charCodeAt(i))>>>0;}'
+                 'el.style.setProperty("--h",String(h%%360));'
+                 'var a=document.createElement("span");a.className="time";a.textContent=fmt(m.t);el.appendChild(a);'
+                 'if(m.tag){var b=document.createElement("span");b.className="tag";b.textContent=m.tag;el.appendChild(b);}'
+                 'var c=document.createElement("span");c.className="name";c.textContent=m.player||"";el.appendChild(c);'
+                 'var d=document.createElement("span");d.className="sep";d.innerHTML="&raquo;";el.appendChild(d);'
+                 'var e=document.createElement("span");e.className="text";e.textContent=m.text||"";el.appendChild(e);'
+                 'list.appendChild(el);}'
+                 'function poll(){if(busy)return;busy=true;'
+                 'fetch("/chat/data?date="+encodeURIComponent(window.__CHAT_DATE__)+"&since="+last,{cache:"no-store"})'
+                 '.then(function(r){return r.json()}).then(function(d){if(d&&d.ok&&d.messages&&d.messages.length){'
+                 'var stick=near;d.messages.forEach(function(m){add(m);last=m.id;});'
+                 'if(stick)window.scrollTo(0,document.body.scrollHeight);}})'
+                 '.catch(function(){}).then(function(){busy=false;setTimeout(poll,3000);});}poll();})();</script>'
+                 % (_json.dumps(date), last_id, last_id))
+    else:
+        extra = ''
+    page = _render_chat_template(title, subtitle, stats, body)
+    page = page.decode('utf-8').replace('</body>', extra + '</body>').encode('utf-8')
+    return page
+
+
 def build_pic_html(items) -> bytes:
     cards = []
     for it in items:
@@ -424,6 +569,11 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         if not supplied:
             supplied = (self._query().get('token') or [''])[0]
         return _credential_equal(str(supplied), token)
+
+    def _param(self, name: str, default: str = '') -> str:
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        values = qs.get(name) or []
+        return str(values[0]) if values else default
 
     def _int_param(self, name: str, default: int, lo: int, hi: int) -> int:
         try:
@@ -527,6 +677,9 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         if path == '/chat/data':
             self._serve_chat_data()
             return
+        if path.startswith('/chat/') and path.count('/') == 2:
+            self._serve_chat_day(path[len('/chat/'):])
+            return
         if path in ('/pic', '/pic/'):
             self._serve_pic_page()
             return
@@ -608,7 +761,15 @@ class _PhotoHandler(BaseHTTPRequestHandler):
 
     def _serve_chat_page(self):
         title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
-        self._send_bytes(build_chat_html(title), 'text/html; charset=utf-8')
+        store = getattr(self.photo, 'chat_log', None)
+        days = store.dates() if store is not None else []
+        self._send_bytes(build_chat_index_html(days, title), 'text/html; charset=utf-8')
+
+    def _serve_chat_day(self, date):
+        store = getattr(self.photo, 'chat_log', None)
+        messages = store.messages_for_date(date) if store is not None else []
+        title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
+        self._send_bytes(build_chat_day_html(date, messages, title), 'text/html; charset=utf-8')
 
     def _serve_chat_data(self):
         store = getattr(self.photo, 'chat_log', None)
@@ -617,9 +778,15 @@ class _PhotoHandler(BaseHTTPRequestHandler):
             return
         since = self._int_param('since', 0, 0, 2 ** 62)
         limit = self._int_param('limit', 300, 1, 1000)
+        date = str(self._param('date', '') or '').strip()
         try:
-            messages = store.since(since, limit)
-            last_id = store.last_id
+            if date:
+                messages = [m for m in store.messages_for_date(date)
+                            if int(m.get('id') or 0) > since]
+                last_id = messages[-1]['id'] if messages else since
+            else:
+                messages = store.since(since, limit)
+                last_id = store.last_id
         except Exception:  # noqa: BLE001
             messages, last_id = [], 0
         self._json(200, {'ok': True, 'last_id': last_id, 'messages': messages})

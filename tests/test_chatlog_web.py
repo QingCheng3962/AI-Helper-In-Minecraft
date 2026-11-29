@@ -52,13 +52,19 @@ class WebPagesTest(unittest.TestCase):
         with urllib.request.urlopen('http://127.0.0.1:%d%s' % (self.port, path), timeout=5) as r:
             return r.status, r.read()
 
-    def test_chat_page_and_data(self):
+    def test_chat_index_and_day_page(self):
         status, body = self._get('/chat')
         self.assertEqual(status, 200)
-        self.assertIn('测试聊天'.encode('utf-8'), body)
-        status, body = self._get('/chat/data?since=0')
-        data = json.loads(body.decode('utf-8'))
-        self.assertEqual(data['ok'], True)
+        page = body.decode('utf-8')
+        self.assertIn('测试聊天', page)
+        self.assertIn('2026', page)  # 日期列表
+        day = self.store.dates()[0]['date']
+        status, body = self._get('/chat/' + day)
+        self.assertEqual(status, 200)
+        page = body.decode('utf-8')
+        self.assertIn('hi', page)
+        self.assertNotIn('welcome', page)  # 只保留玩家发言
+        data = json.loads(self._get('/chat/data?since=0')[1].decode('utf-8'))
         self.assertEqual([m['text'] for m in data['messages']], ['hi', 'welcome'])
 
     def test_pic_page_and_numbered_file(self):
