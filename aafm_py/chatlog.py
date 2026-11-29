@@ -96,7 +96,14 @@ class ChatLogStore:
                 try:
                     with path.open('r', encoding='utf-8') as fh:
                         for line in fh:
-                            if line.strip():
+                            line = line.strip()
+                            if not line:
+                                continue
+                            try:
+                                item = json.loads(line)
+                            except (TypeError, ValueError):
+                                continue
+                            if str(item.get('kind') or 'player') == 'player':
                                 count += 1
                 except OSError:
                     continue
