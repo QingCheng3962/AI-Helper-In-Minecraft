@@ -412,7 +412,12 @@ async function handleClearBook() {
 bot.on('message', (jsonMsg, position) => {
     if (position === 'game_info') return;
     const raw = jsonMsg.toString();
-    emitEvent({ event: 'message', raw });
+    // toString() 会剥掉 § 颜色代码；toMotd() 保留原版颜色。
+    let formatted = raw;
+    try {
+        if (jsonMsg && typeof jsonMsg.toMotd === 'function') formatted = jsonMsg.toMotd();
+    } catch (e) { formatted = raw; }
+    emitEvent({ event: 'message', raw, formatted });
 
     if (quiz) quiz.onChat(raw);
 
@@ -425,7 +430,8 @@ bot.on('message', (jsonMsg, position) => {
             content: chat.content,
             isPrivate: !!chat.isPrivate,
             guild: chat.guild,
-            raw: raw
+            raw: raw,
+            formatted: formatted
         });
         return;
     }
@@ -433,7 +439,7 @@ bot.on('message', (jsonMsg, position) => {
     // output, join/leave/death messages, plugin text...) is surfaced so the
     // user can see it in the log instead of being silently dropped.
     if (raw && raw.trim()) {
-        emitEvent({ event: 'serverMessage', raw: raw });
+        emitEvent({ event: 'serverMessage', raw: raw, formatted: formatted });
     }
 });
 

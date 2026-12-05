@@ -3121,6 +3121,23 @@ class Controller:
     # ------------------------------------------------------------------
     # 聊天记录网页（/chat）
     # ------------------------------------------------------------------
+    @staticmethod
+    def _chat_text_with_colors(formatted: str, player: str, fallback: str) -> str:
+        """从 toMotd() 的整行里取出正文，保留 § 颜色代码。"""
+        raw = str(formatted or '').strip()
+        fallback = str(fallback or '').strip()
+        if not raw:
+            return fallback
+        name = str(player or '').strip()
+        if name:
+            idx = raw.find(name)
+            if idx >= 0:
+                tail = raw[idx + len(name):]
+                tail = re.sub(r'^[\s\]>»:：]+', '', tail).strip()
+                if tail:
+                    return tail
+        return raw or fallback
+
     def _record_chat(self, kind: str, player: str, text: str, tag: str = '') -> None:
         try:
             cfg = self.config.chatlog
@@ -3135,8 +3152,13 @@ class Controller:
             plain = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', raw_text, flags=re.I).strip()
             if not plain:
                 return
-            keywords = [str(x).strip() for x in (getattr(cfg, 'keywords', []) or []) if str(x).strip()]
-            if getattr(cfg, 'keywordOnly', False) and keywords:
+            if kind == 'server':
+                keywords = [str(x).strip() for x in (getattr(cfg, 'serverKeywords', []) or []) if str(x).strip()]
+                keyword_only = bool(getattr(cfg, 'serverKeywordOnly', False))
+            else:
+                keywords = [str(x).strip() for x in (getattr(cfg, 'playerKeywords', []) or []) if str(x).strip()]
+                keyword_only = bool(getattr(cfg, 'playerKeywordOnly', True))
+            if keyword_only and keywords:
                 low = plain.lower()
                 if not any(k.lower() in low for k in keywords):
                     return
@@ -4357,7 +4379,7 @@ class Controller:
             raw = ev.get('raw') or ''
             if raw.strip():
                 self._post_ui({'kind': 'log', 'level': 'server', 'message': raw})
-                self._record_chat('server', '服务器', raw)
+                self._record_chat('server', '服务器', ev.get('formatted') or raw)
                 if self.ai_player:
                     try:
                         self.ai_player.on_server_message(raw)
@@ -4377,7 +4399,9 @@ class Controller:
             self._queue_mc_receipt('private' if private else 'chat',
                                    player, content)
             if not private:
-                self._record_chat('player', player, content,
+                log_text = self._chat_text_with_colors(
+                    ev.get('formatted') or '', player, content)
+                self._record_chat('player', player, log_text,
                                    tag=ev.get('guild') or '')
             if not private and self._maybe_chatlog_chat(player, content, raw):
                 return

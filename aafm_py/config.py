@@ -454,10 +454,15 @@ class ChatLogConfig:
     pageTitle: str = '服务器聊天记录'
     maxEntries: int = 50000
     # 只记录包含关键词的聊天（关键词为空时 keywordOnly 自动失效）
+    # 旧版单列表配置，保留兼容；新配置按玩家/服务器分开。
     keywords: List[str] = field(default_factory=lambda: [
         '[Bot]', '求助', '交易', '举报', '管理', '外挂', '诈骗', '刷屏'
     ])
     keywordOnly: bool = True
+    playerKeywords: List[str] = field(default_factory=list)
+    serverKeywords: List[str] = field(default_factory=list)
+    playerKeywordOnly: bool = True
+    serverKeywordOnly: bool = False
     # 保留 & / § 颜色代码，网页端按原版颜色渲染
     colorCodes: bool = True
 
@@ -470,7 +475,16 @@ class ChatLogConfig:
             self.maxEntries = 50000
         self.enabled = bool(self.enabled)
         self.keywords = [str(x).strip() for x in (self.keywords or []) if str(x).strip()]
-        self.keywordOnly = bool(self.keywordOnly) and bool(self.keywords)
+        self.playerKeywords = [str(x).strip() for x in (self.playerKeywords or []) if str(x).strip()]
+        self.serverKeywords = [str(x).strip() for x in (self.serverKeywords or []) if str(x).strip()]
+        # 旧配置没有新列表时，用旧单列表初始化
+        if not self.playerKeywords:
+            self.playerKeywords = list(self.keywords)
+        if not self.serverKeywords:
+            self.serverKeywords = list(self.keywords)
+        self.keywordOnly = bool(self.keywordOnly)
+        self.playerKeywordOnly = bool(self.playerKeywordOnly)
+        self.serverKeywordOnly = bool(self.serverKeywordOnly)
         self.colorCodes = bool(self.colorCodes)
 
 

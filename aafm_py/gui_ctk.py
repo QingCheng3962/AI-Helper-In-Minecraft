@@ -269,10 +269,16 @@ class CtkApp:
         self.var_chatlog_base = ctk.StringVar(value='')
         self.var_chatlog_keywords = ctk.StringVar(value='')
         self.var_chatlog_only = ctk.BooleanVar(value=True)
+        self.var_chatlog_server_keywords = ctk.StringVar(value='')
+        self.var_chatlog_server_only = ctk.BooleanVar(value=False)
         self._check(chatlog, '启用聊天记录（按天写入 chat/data/，网页实时查看）', self.var_chatlog_enabled)
         self._field(chatlog, '公网地址（空=本机）', self.var_chatlog_base, 360)
-        self._field(chatlog, '记录关键词（逗号分隔）', self.var_chatlog_keywords, 360)
-        self._check(chatlog, '仅记录包含关键词的聊天（不开=全部记录）', self.var_chatlog_only)
+        ctk.CTkLabel(chatlog, text='玩家消息', text_color='#9ecbff').pack(anchor='w', padx=16, pady=(6, 0))
+        self._field(chatlog, '玩家消息关键词', self.var_chatlog_keywords, 360)
+        self._check(chatlog, '玩家消息：仅记录包含关键词的聊天（不开=全部记录）', self.var_chatlog_only)
+        ctk.CTkLabel(chatlog, text='服务器消息', text_color='#7ee787').pack(anchor='w', padx=16, pady=(6, 0))
+        self._field(chatlog, '服务器消息关键词', self.var_chatlog_server_keywords, 360)
+        self._check(chatlog, '服务器消息：仅记录包含关键词的消息（不开=全部记录）', self.var_chatlog_server_only)
         chatlog_bar = ctk.CTkFrame(chatlog)
         chatlog_bar.pack(fill='x', padx=12, pady=4)
         ctk.CTkButton(chatlog_bar, text='保存聊天记录设置', width=150,
@@ -414,9 +420,15 @@ class CtkApp:
         cl = cfg.chatlog
         cl.enabled = bool(self.var_chatlog_enabled.get())
         cl.publicBase = (self.var_chatlog_base.get() or '').strip()
-        cl.keywords = [x.strip() for x in re.split(r'[,，\s]+',
-                                                   self.var_chatlog_keywords.get() or '') if x.strip()]
-        cl.keywordOnly = bool(self.var_chatlog_only.get())
+        cl.playerKeywords = [x.strip() for x in re.split(r'[,，\s]+',
+                                                      self.var_chatlog_keywords.get() or '') if x.strip()]
+        cl.playerKeywordOnly = bool(self.var_chatlog_only.get())
+        cl.serverKeywords = [x.strip() for x in re.split(r'[,，\s]+',
+                                                      self.var_chatlog_server_keywords.get() or '') if x.strip()]
+        cl.serverKeywordOnly = bool(self.var_chatlog_server_only.get())
+        # 兼容旧字段
+        cl.keywords = list(cl.playerKeywords)
+        cl.keywordOnly = cl.playerKeywordOnly
         cl.validate()
         cfg.save()
         self._refresh_chatlog_info()
@@ -1258,8 +1270,10 @@ class CtkApp:
         cl_cfg = cfg.chatlog
         self.var_chatlog_enabled.set(bool(cl_cfg.enabled))
         self.var_chatlog_base.set(cl_cfg.publicBase or '')
-        self.var_chatlog_keywords.set('，'.join(getattr(cl_cfg, 'keywords', []) or []))
-        self.var_chatlog_only.set(bool(getattr(cl_cfg, 'keywordOnly', True)))
+        self.var_chatlog_keywords.set('，'.join(getattr(cl_cfg, 'playerKeywords', None) or getattr(cl_cfg, 'keywords', []) or []))
+        self.var_chatlog_only.set(bool(getattr(cl_cfg, 'playerKeywordOnly', getattr(cl_cfg, 'keywordOnly', True))))
+        self.var_chatlog_server_keywords.set('，'.join(getattr(cl_cfg, 'serverKeywords', []) or []))
+        self.var_chatlog_server_only.set(bool(getattr(cl_cfg, 'serverKeywordOnly', False)))
         self._refresh_chatlog_info()
         # --- 杂项 / 外观 ---
         misc = cfg.misc

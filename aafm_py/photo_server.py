@@ -251,7 +251,12 @@ h1{margin:0;font-size:22px;letter-spacing:.5px}
 .tools a{color:var(--acc);text-decoration:none;font-size:13px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}
 .tools a:hover{background:rgba(88,166,255,.12)}
 .tools .live{margin-left:auto;font-size:12px;color:var(--ok)}
-#list{display:flex;flex-direction:column;gap:8px}
+#serverList,#playerList{display:flex;flex-direction:column;gap:8px}
+.boards{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.board-title{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:15px;color:#cfd6e6}
+.board-title span{font-size:11px;color:var(--dim);font-weight:400}
+.board-col{min-width:0}
+@media (max-width:860px){.boards{grid-template-columns:1fr}}
 .msg{background:var(--panel);border:1px solid var(--brd);border-radius:12px;padding:10px 12px;line-height:1.5;word-break:break-word;animation:in .18s ease-out}
 @keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
 .meta{font-size:12px;color:var(--dim);margin-bottom:3px;display:flex;gap:8px;align-items:center}
@@ -265,7 +270,8 @@ h1{margin:0;font-size:22px;letter-spacing:.5px}
 _CHAT_JS = """
 (function(){
   var last=0, nearBottom=true, loading=false;
-  var list=document.getElementById('list');
+  var lists={server:document.getElementById('serverList'), player:document.getElementById('playerList')};
+  var counts={server:document.getElementById('serverCount'), player:document.getElementById('playerCount')};
   var btn=document.getElementById('toBottom');
   function fmt(t){
     var d=new Date(t*1000);
@@ -316,7 +322,9 @@ _CHAT_JS = """
     el.querySelector('.who').textContent=who||'未知';
     el.querySelector('.time').textContent=fmt(m.t);
     el.querySelector('.text').innerHTML=mcHtml(m.text);
-    list.appendChild(el);
+    var kind=(m.kind==='server')?'server':'player';
+    lists[kind].appendChild(el);
+    counts[kind].textContent=String(Number(counts[kind].textContent||0)+1);
   }
   function isNearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-90;}
   window.addEventListener('scroll',function(){nearBottom=isNearBottom();btn.style.display=nearBottom?'none':'block';});
@@ -349,10 +357,13 @@ def build_chat_html(title: str) -> bytes:
 <title>{title_html}</title><style>{_CHAT_CSS}</style></head>
 <body><main>
 <header><h1>{title_html}</h1>
-<div class="sub">玩家发言与服务器公告 · 自动实时更新（向上翻看时不会被拉回底部）</div>
+<div class="sub">服务器消息与玩家消息分开显示 · 自动实时更新</div>
 <div class="tools"><a href="/pic">QQ 图片</a><a href="/chat">刷新</a><span class="live">● 实时</span></div>
 </header>
-<div id="list"></div>
+<div class="boards">
+<section class="board-col"><h2 class="board-title">服务器消息 <span id="serverCount">0</span></h2><div id="serverList"></div></section>
+<section class="board-col"><h2 class="board-title">玩家消息 <span id="playerCount">0</span></h2><div id="playerList"></div></section>
+</div>
 <div class="foot">AI Helper In Minecraft · /chat</div>
 </main>
 <button class="scroll-btn" id="toBottom">回到最新 ↓</button>
@@ -497,7 +508,7 @@ def build_chat_index_html(days, title='服务器聊天记录') -> bytes:
         total += count
         rows.append('<a class="day" href="/chat/%s">'
                     '<span class="d">%s</span>'
-                    '<span class="n">%d 条玩家消息</span>'
+                    '<span class="n">%d 条消息</span>'
                     '<span class="arrow">&rsaquo;</span></a>'
                     % (_chat_esc(date), _chat_esc(date), count))
     if rows:
@@ -515,39 +526,52 @@ def build_chat_index_html(days, title='服务器聊天记录') -> bytes:
     else:
         body = '<div class="empty">还没有聊天记录</div>'
     stats = ('<span class="stat"><b>%d</b> 天</span>'
-             '<span class="stat"><b>%d</b> 条玩家消息</span>' % (len(rows), total))
-    return _render_chat_template(title, '玩家发言归档 · 点击日期查看当天完整记录',
+             '<span class="stat"><b>%d</b> 条消息</span>' % (len(rows), total))
+    return _render_chat_template(title, '服务器消息与玩家消息归档 · 点击日期查看当天完整记录',
                                  stats, [body])
 
 
 def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
-    msgs = [m for m in (messages or []) if str(m.get('kind') or 'player') == 'player']
+    msgs = list(messages or [])
+    server_msgs = [m for m in msgs if str(m.get('kind') or 'player') == 'server']
+    player_msgs = [m for m in msgs if str(m.get('kind') or 'player') != 'server']
     players = []
-    for m in msgs:
+    for m in player_msgs:
         name = str(m.get('player') or '')
         if name and name not in players:
             players.append(name)
-    if msgs:
-        try:
-            from datetime import datetime
-            t0 = datetime.fromtimestamp(float(msgs[0].get('t') or 0)).strftime('%H:%M:%S')
-            t1 = datetime.fromtimestamp(float(msgs[-1].get('t') or 0)).strftime('%H:%M:%S')
-            span = '<span class="stat">时间跨度 <b>%s - %s</b></span>' % (t0, t1)
-        except (TypeError, ValueError, OSError):
-            span = ''
-    else:
+    try:
+        from datetime import datetime
+        t0 = datetime.fromtimestamp(float(msgs[0].get('t') or 0)).strftime('%H:%M:%S')
+        t1 = datetime.fromtimestamp(float(msgs[-1].get('t') or 0)).strftime('%H:%M:%S')
+        span = '<span class="stat">时间跨度 <b>%s - %s</b></span>' % (t0, t1)
+    except (TypeError, ValueError, OSError, IndexError):
         span = ''
     stats = ('<span class="stat"><b>%d</b> 条消息</span>'
+             '<span class="stat"><b>%d</b> 条服务器消息</span>'
+             '<span class="stat"><b>%d</b> 条玩家消息</span>'
              '<span class="stat"><b>%d</b> 位玩家</span>%s'
-             % (len(msgs), len(players), span))
-    subtitle = '从 Minecraft 日志中提取的玩家发言 · ' + _chat_esc(date)
-    body = [_chat_msg_html(m) for m in msgs] or ['<div class="empty">当天没有玩家发言</div>']
+             % (len(msgs), len(server_msgs), len(player_msgs), len(players), span))
+    subtitle = '服务器消息与玩家消息分开显示 · ' + _chat_esc(date)
+    def board(board_id, label, rows):
+        inner = ''.join(_chat_msg_html(m) for m in rows) or '<div class="empty">暂无消息</div>'
+        return ('<section class="chat board-col" id="%s">'
+                '<h2 class="board-title">%s <span>%d 条</span></h2>%s</section>'
+                % (board_id, label, len(rows), inner))
+    body = ('<div class="boards">%s%s</div>'
+            '<style>.boards{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;'
+            'max-width:1280px;margin:0 auto}.board-col{min-width:0;padding:12px}'
+            '.board-title{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:15px;color:#cfd6e6}'
+            '.board-title span{font-size:11px;color:var(--dim);font-weight:400}'
+            '@media(max-width:860px){.boards{grid-template-columns:1fr}}</style>'
+            % (board('serverBoard', '服务器消息', server_msgs),
+               board('playerBoard', '玩家消息', player_msgs)))
     if msgs:
         import json as _json
         last_id = int(msgs[-1].get('id') or 0)
         extra = ('<script>window.__CHAT_DATE__=%s;window.__CHAT_LAST__=%d;</script>'
                  '<script>(function(){var last=%d,near=true,busy=false;'
-                 'var list=document.querySelector("section.chat");'
+                 'var boards={server:document.getElementById("serverBoard"),player:document.getElementById("playerBoard")};'
                  'window.addEventListener("scroll",function(){'
                  'near=(window.innerHeight+window.scrollY)>=document.body.scrollHeight-90;});'
                  'function p(n){return (n<10?"0":"")+n}'
@@ -566,7 +590,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
                  'var c=document.createElement("span");c.className="name";c.textContent=m.player||"";el.appendChild(c);'
                  'var d=document.createElement("span");d.className="sep";d.innerHTML="&raquo;";el.appendChild(d);'
                  'var e=document.createElement("span");e.className="text";e.innerHTML=mcHtml(m.text||"");el.appendChild(e);'
-                 'list.appendChild(el);}'
+                 'var target=boards[m.kind==="server"?"server":"player"];if(!target)target=boards.player;target.appendChild(el);}'
                  'function poll(){if(busy)return;busy=true;'
                  'fetch("/chat/data?date="+encodeURIComponent(window.__CHAT_DATE__)+"&since="+last,{cache:"no-store"})'
                  '.then(function(r){return r.json()}).then(function(d){if(d&&d.ok&&d.messages&&d.messages.length){'
@@ -576,7 +600,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
                  % (_json.dumps(date), last_id, last_id))
     else:
         extra = ''
-    page = _render_chat_template(title, subtitle, stats, body)
+    page = _render_chat_template(title, subtitle, stats, [body])
     page = page.decode('utf-8').replace('</body>', extra + '</body>').encode('utf-8')
     return page
 

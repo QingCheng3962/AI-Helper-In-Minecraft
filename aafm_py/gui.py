@@ -933,13 +933,22 @@ class AiPlayerGUI:
         ttk.Entry(cl_row, textvariable=self.var_chatlog_base, width=36).pack(side='left')
         cl_kw = ttk.Frame(chatlog)
         cl_kw.pack(fill='x', pady=(4, 0))
-        ttk.Label(cl_kw, text='记录关键词（逗号分隔）').pack(side='left', padx=4)
+        ttk.Label(cl_kw, text='玩家消息关键词').pack(side='left', padx=4)
         self.var_chatlog_keywords = tk.StringVar(value='')
         ttk.Entry(cl_kw, textvariable=self.var_chatlog_keywords).pack(
             side='left', fill='x', expand=True, padx=4)
         self.var_chatlog_only = tk.BooleanVar(value=True)
-        ttk.Checkbutton(cl_kw, text='仅记录含关键词的聊天',
+        ttk.Checkbutton(cl_kw, text='玩家消息仅记录含关键词的聊天',
                         variable=self.var_chatlog_only).pack(side='left', padx=4)
+        cl_kw2 = ttk.Frame(chatlog)
+        cl_kw2.pack(fill='x', pady=(2, 0))
+        ttk.Label(cl_kw2, text='服务器消息关键词').pack(side='left', padx=4)
+        self.var_chatlog_server_keywords = tk.StringVar(value='')
+        ttk.Entry(cl_kw2, textvariable=self.var_chatlog_server_keywords).pack(
+            side='left', fill='x', expand=True, padx=4)
+        self.var_chatlog_server_only = tk.BooleanVar(value=False)
+        ttk.Checkbutton(cl_kw2, text='服务器消息仅记录含关键词的消息',
+                        variable=self.var_chatlog_server_only).pack(side='left', padx=4)
         cl_bar = ttk.Frame(chatlog)
         cl_bar.pack(fill='x', pady=(6, 0))
         ttk.Button(cl_bar, text='保存聊天记录设置', command=self._on_save_chatlog).pack(
@@ -1461,9 +1470,14 @@ class AiPlayerGUI:
         cl = cfg.chatlog
         cl.enabled = bool(self.var_chatlog_enabled.get())
         cl.publicBase = (self.var_chatlog_base.get() or '').strip()
-        cl.keywords = [x.strip() for x in re.split(r'[,，\s]+',
-                                                   self.var_chatlog_keywords.get() or '') if x.strip()]
-        cl.keywordOnly = bool(self.var_chatlog_only.get())
+        cl.playerKeywords = [x.strip() for x in re.split(r'[,，\s]+',
+                                                      self.var_chatlog_keywords.get() or '') if x.strip()]
+        cl.playerKeywordOnly = bool(self.var_chatlog_only.get())
+        cl.serverKeywords = [x.strip() for x in re.split(r'[,，\s]+',
+                                                      self.var_chatlog_server_keywords.get() or '') if x.strip()]
+        cl.serverKeywordOnly = bool(self.var_chatlog_server_only.get())
+        cl.keywords = list(cl.playerKeywords)
+        cl.keywordOnly = cl.playerKeywordOnly
         cl.validate()
         if not cfg.save():
             self._append_log('聊天记录设置保存失败（磁盘/权限？）。', 'error')
@@ -2760,8 +2774,10 @@ class AiPlayerGUI:
         cl_cfg = cfg.chatlog
         self.var_chatlog_enabled.set(bool(cl_cfg.enabled))
         self.var_chatlog_base.set(cl_cfg.publicBase or '')
-        self.var_chatlog_keywords.set('，'.join(getattr(cl_cfg, 'keywords', []) or []))
-        self.var_chatlog_only.set(bool(getattr(cl_cfg, 'keywordOnly', True)))
+        self.var_chatlog_keywords.set('，'.join(getattr(cl_cfg, 'playerKeywords', None) or getattr(cl_cfg, 'keywords', []) or []))
+        self.var_chatlog_only.set(bool(getattr(cl_cfg, 'playerKeywordOnly', getattr(cl_cfg, 'keywordOnly', True))))
+        self.var_chatlog_server_keywords.set('，'.join(getattr(cl_cfg, 'serverKeywords', []) or []))
+        self.var_chatlog_server_only.set(bool(getattr(cl_cfg, 'serverKeywordOnly', False)))
         self._refresh_chatlog_info()
         self.var_qa_correct.set(qa_cfg.correctMessage)
         self.var_qa_timeoutmsg.set(qa_cfg.timeoutMessage)
