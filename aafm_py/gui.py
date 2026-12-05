@@ -920,7 +920,7 @@ class AiPlayerGUI:
         # ---------------- 聊天记录网页（/chat） ----------------
         chatlog = ttk.LabelFrame(
             sc.inner,
-            text='聊天记录网页（/chat）：所有玩家发言 + 服务器公告，按天保存到 chat/data/',
+            text='聊天记录网页（/chat）：服务器消息 + 玩家消息合并显示，按天保存到 chat/data/',
             padding=8)
         chatlog.pack(fill='x', pady=(8, 0))
         cl_row = ttk.Frame(chatlog)

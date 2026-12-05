@@ -251,7 +251,7 @@ h1{margin:0;font-size:22px;letter-spacing:.5px}
 .tools a{color:var(--acc);text-decoration:none;font-size:13px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}
 .tools a:hover{background:rgba(88,166,255,.12)}
 .tools .live{margin-left:auto;font-size:12px;color:var(--ok)}
-#serverList,#playerList{display:flex;flex-direction:column;gap:8px}
+#list{display:flex;flex-direction:column;gap:8px}
 .boards{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 .board-title{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:15px;color:#cfd6e6}
 .board-title span{font-size:11px;color:var(--dim);font-weight:400}
@@ -270,8 +270,7 @@ h1{margin:0;font-size:22px;letter-spacing:.5px}
 _CHAT_JS = """
 (function(){
   var last=0, nearBottom=true, loading=false;
-  var lists={server:document.getElementById('serverList'), player:document.getElementById('playerList')};
-  var counts={server:document.getElementById('serverCount'), player:document.getElementById('playerCount')};
+  var list=document.getElementById('list');
   var btn=document.getElementById('toBottom');
   function fmt(t){
     var d=new Date(t*1000);
@@ -322,9 +321,7 @@ _CHAT_JS = """
     el.querySelector('.who').textContent=who||'未知';
     el.querySelector('.time').textContent=fmt(m.t);
     el.querySelector('.text').innerHTML=mcHtml(m.text);
-    var kind=(m.kind==='server')?'server':'player';
-    lists[kind].appendChild(el);
-    counts[kind].textContent=String(Number(counts[kind].textContent||0)+1);
+    list.appendChild(el);
   }
   function isNearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-90;}
   window.addEventListener('scroll',function(){nearBottom=isNearBottom();btn.style.display=nearBottom?'none':'block';});
@@ -357,13 +354,10 @@ def build_chat_html(title: str) -> bytes:
 <title>{title_html}</title><style>{_CHAT_CSS}</style></head>
 <body><main>
 <header><h1>{title_html}</h1>
-<div class="sub">服务器消息与玩家消息分开显示 · 自动实时更新</div>
-<div class="tools"><a href="/pic">QQ 图片</a><a href="/chat">刷新</a><span class="live">● 实时</span></div>
+<div class="sub">服务器消息与玩家消息合并显示 · 自动实时更新</div>
+<div class="tools"><a href="/pic">QQ 图片</a><a href="/chat">刷新</a><a href="/chat/download" download>下载 HTML</a><span class="live">● 实时</span></div>
 </header>
-<div class="boards">
-<section class="board-col"><h2 class="board-title">服务器消息 <span id="serverCount">0</span></h2><div id="serverList"></div></section>
-<section class="board-col"><h2 class="board-title">玩家消息 <span id="playerCount">0</span></h2><div id="playerList"></div></section>
-</div>
+<div id="list"></div>
 <div class="foot">AI Helper In Minecraft · /chat</div>
 </main>
 <button class="scroll-btn" id="toBottom">回到最新 ↓</button>
@@ -512,7 +506,10 @@ def build_chat_index_html(days, title='服务器聊天记录') -> bytes:
                     '<span class="arrow">&rsaquo;</span></a>'
                     % (_chat_esc(date), _chat_esc(date), count))
     if rows:
-        body = ('<div class="days">' + ''.join(rows) + '</div>'
+        body = ('<div class="download-all"><a href="/chat/download" download>下载全部 HTML</a></div>'
+                '<div class="days">' + ''.join(rows) + '</div>'
+                '<style>.download-all{margin:8px 0}.download-all a{color:#58a6ff;text-decoration:none;'
+                'font-size:12px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}</style>'
                 '<style>.days{display:flex;flex-direction:column;gap:10px;margin-top:8px}'
                 '.day{display:flex;align-items:center;gap:14px;text-decoration:none;'
                 'color:var(--txt);background:var(--panel);border:1px solid var(--panel-brd);'
@@ -533,10 +530,8 @@ def build_chat_index_html(days, title='服务器聊天记录') -> bytes:
 
 def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
     msgs = list(messages or [])
-    server_msgs = [m for m in msgs if str(m.get('kind') or 'player') == 'server']
-    player_msgs = [m for m in msgs if str(m.get('kind') or 'player') != 'server']
     players = []
-    for m in player_msgs:
+    for m in msgs:
         name = str(m.get('player') or '')
         if name and name not in players:
             players.append(name)
@@ -548,30 +543,26 @@ def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
     except (TypeError, ValueError, OSError, IndexError):
         span = ''
     stats = ('<span class="stat"><b>%d</b> 条消息</span>'
-             '<span class="stat"><b>%d</b> 条服务器消息</span>'
-             '<span class="stat"><b>%d</b> 条玩家消息</span>'
              '<span class="stat"><b>%d</b> 位玩家</span>%s'
-             % (len(msgs), len(server_msgs), len(player_msgs), len(players), span))
-    subtitle = '服务器消息与玩家消息分开显示 · ' + _chat_esc(date)
-    def board(board_id, label, rows):
-        inner = ''.join(_chat_msg_html(m) for m in rows) or '<div class="empty">暂无消息</div>'
-        return ('<section class="chat board-col" id="%s">'
-                '<h2 class="board-title">%s <span>%d 条</span></h2>%s</section>'
-                % (board_id, label, len(rows), inner))
-    body = ('<div class="boards">%s%s</div>'
-            '<style>.boards{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;'
-            'max-width:1280px;margin:0 auto}.board-col{min-width:0;padding:12px}'
-            '.board-title{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:15px;color:#cfd6e6}'
-            '.board-title span{font-size:11px;color:var(--dim);font-weight:400}'
-            '@media(max-width:860px){.boards{grid-template-columns:1fr}}</style>'
-            % (board('serverBoard', '服务器消息', server_msgs),
-               board('playerBoard', '玩家消息', player_msgs)))
+             % (len(msgs), len(players), span))
+    subtitle = '服务器消息与玩家消息合并显示 · ' + _chat_esc(date)
+    bar = ('<div class="download-bar">'
+           '<a href="/chat/download?date=%s" download>下载当天 HTML</a>'
+           '<a href="/chat">返回日期列表</a></div>'
+           '<style>.download-bar{display:flex;gap:10px;margin:0 10px 8px}'
+           '.download-bar a{color:#58a6ff;text-decoration:none;font-size:12px;'
+           'border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}</style>'
+           % _chat_esc(date))
+    if msgs:
+        body = [bar] + [_chat_msg_html(m) for m in msgs]
+    else:
+        body = [bar, '<div class="empty">当天没有消息</div>']
     if msgs:
         import json as _json
         last_id = int(msgs[-1].get('id') or 0)
         extra = ('<script>window.__CHAT_DATE__=%s;window.__CHAT_LAST__=%d;</script>'
                  '<script>(function(){var last=%d,near=true,busy=false;'
-                 'var boards={server:document.getElementById("serverBoard"),player:document.getElementById("playerBoard")};'
+                 'var list=document.querySelector("section.chat");'
                  'window.addEventListener("scroll",function(){'
                  'near=(window.innerHeight+window.scrollY)>=document.body.scrollHeight-90;});'
                  'function p(n){return (n<10?"0":"")+n}'
@@ -590,7 +581,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
                  'var c=document.createElement("span");c.className="name";c.textContent=m.player||"";el.appendChild(c);'
                  'var d=document.createElement("span");d.className="sep";d.innerHTML="&raquo;";el.appendChild(d);'
                  'var e=document.createElement("span");e.className="text";e.innerHTML=mcHtml(m.text||"");el.appendChild(e);'
-                 'var target=boards[m.kind==="server"?"server":"player"];if(!target)target=boards.player;target.appendChild(el);}'
+                 'list.appendChild(el);}'
                  'function poll(){if(busy)return;busy=true;'
                  'fetch("/chat/data?date="+encodeURIComponent(window.__CHAT_DATE__)+"&since="+last,{cache:"no-store"})'
                  '.then(function(r){return r.json()}).then(function(d){if(d&&d.ok&&d.messages&&d.messages.length){'
@@ -600,8 +591,18 @@ def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
                  % (_json.dumps(date), last_id, last_id))
     else:
         extra = ''
-    page = _render_chat_template(title, subtitle, stats, [body])
+    page = _render_chat_template(title, subtitle, stats, body)
     page = page.decode('utf-8').replace('</body>', extra + '</body>').encode('utf-8')
+    return page
+
+
+def build_chat_download_html(messages, title='服务器聊天记录', label='', stats=None) -> bytes:
+    """生成不含脚本、可直接下载/归档的静态 HTML。"""
+    msgs = list(messages or [])
+    body = [_chat_msg_html(m) for m in msgs] or ['<div class="empty">没有消息</div>']
+    stats_html = stats or ('<span class="stat"><b>%d</b> 条消息</span>' % len(msgs))
+    subtitle = ('Minecraft 聊天记录归档 · ' + _chat_esc(label)) if label else 'Minecraft 聊天记录归档'
+    page = _render_chat_template(title, subtitle, stats_html, body)
     return page
 
 
@@ -794,6 +795,12 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         if path in ('/chat', '/chat/'):
             self._serve_chat_page()
             return
+        if path == '/chat/download':
+            self._serve_chat_download('')
+            return
+        if path.startswith('/chat/download/'):
+            self._serve_chat_download(path[len('/chat/download/'):])
+            return
         if path == '/chat/data':
             self._serve_chat_data()
             return
@@ -890,6 +897,34 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         messages = store.messages_for_date(date) if store is not None else []
         title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
         self._send_bytes(build_chat_day_html(date, messages, title), 'text/html; charset=utf-8')
+
+    def _serve_chat_download(self, date: str = ''):
+        title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
+        store = getattr(self.photo, 'chat_log', None)
+        date = str(date or self._param('date', '') or '').strip()
+        messages = []
+        if store is not None:
+            try:
+                if date:
+                    messages = store.messages_for_date(date)
+                else:
+                    for day in reversed(store.dates()):
+                        messages.extend(store.messages_for_date(str(day.get('date') or '')))
+            except Exception:  # noqa: BLE001
+                messages = []
+        stats = '<span class="stat"><b>%d</b> 条消息</span>' % len(messages)
+        body = build_chat_download_html(messages, title, date or '全部记录', stats)
+        filename = ('chat-' + date + '.html') if date else 'chat-all.html'
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Content-Disposition', 'attachment; filename="%s"' % filename)
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
 
     def _serve_chat_data(self):
         store = getattr(self.photo, 'chat_log', None)

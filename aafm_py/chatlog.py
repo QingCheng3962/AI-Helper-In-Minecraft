@@ -103,8 +103,7 @@ class ChatLogStore:
                                 item = json.loads(line)
                             except (TypeError, ValueError):
                                 continue
-                            if str(item.get('kind') or 'player') == 'player':
-                                count += 1
+                            count += 1
                 except OSError:
                     continue
                 if count:
@@ -132,15 +131,13 @@ class ChatLogStore:
                             item = json.loads(line)
                         except (TypeError, ValueError):
                             continue
-                        if str(item.get('kind') or 'player') == 'player':
-                            out.append(item)
+                        out.append(item)
             except OSError:
                 pass
         else:
             with self._lock:
                 out = [it for it in self._entries
-                       if str(it.get('kind') or 'player') == 'player'
-                       and _today(float(it.get('t') or 0)) == date]
+                       if _today(float(it.get('t') or 0)) == date]
         out.sort(key=lambda it: int(it.get('id') or 0))
         return out
 

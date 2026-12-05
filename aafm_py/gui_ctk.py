@@ -264,7 +264,7 @@ class CtkApp:
         self.qa_info = ctk.CTkLabel(qa, text='题库：-', text_color='#90a4ae', anchor='w')
         self.qa_info.pack(anchor='w', padx=16, pady=(0, 6))
         # ---- 聊天记录网页（/chat）----
-        chatlog = self._section(tab, '聊天记录网页（/chat）：所有玩家发言 + 服务器公告')
+        chatlog = self._section(tab, '聊天记录网页（/chat）：服务器消息 + 玩家消息合并显示')
         self.var_chatlog_enabled = ctk.BooleanVar(value=True)
         self.var_chatlog_base = ctk.StringVar(value='')
         self.var_chatlog_keywords = ctk.StringVar(value='')
