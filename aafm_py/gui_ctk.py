@@ -383,7 +383,7 @@ class CtkApp:
         self._check(misc, '签到附带今日运势', self.var_fortune_enabled)
         self._field(misc, '运势开头语', self.var_fortune_title, 380)
         self._field(misc, '宜开头语', self.var_fortune_yi, 90)
-        self._field(misc, '忌开头语', self.var_fortune_ji, 90)
+        self._field(misc, '凶开头语', self.var_fortune_ji, 90)
         self._field(misc, '群发间隔 (秒)', self.var_mass_gap, 90)
         ctk.CTkLabel(misc, text='— Minecraft 聊天小票机（ESC/POS）—',
                      text_color='#90a4ae').pack(anchor='w', padx=16, pady=(8, 0))

@@ -1013,13 +1013,13 @@ class MiscConfig:
     # {player} / {level} / {date} / {good} / {bad}
     fortuneTitle: str = '【今日运势】{player}：{level}'
     fortuneYiPrefix: str = '宜-'
-    fortuneJiPrefix: str = '忌-'
+    fortuneJiPrefix: str = '凶-'
     fortuneGoodText: str = '诸事大顺'
     fortuneBadText: str = '诸事不顺'
     fortuneMaxItems: int = 2
     fortuneLevelWeights: Dict[str, int] = field(default_factory=lambda: {
         '大吉': 1, '中吉': 3, '小吉': 5, '小小吉': 6,
-        '大忌': 1, '中忌': 3, '小忌': 5, '小小忌': 6,
+        '大凶': 1, '中凶': 3, '小凶': 5, '小小凶': 6, '凶': 4,
         '平': 10, '中平': 8, '小平': 8,
     })
     fortuneLevelTexts: Dict[str, str] = field(default_factory=lambda: {
@@ -1027,10 +1027,11 @@ class MiscConfig:
         '中吉': '整体顺遂，按计划走会有不错的回报。',
         '小吉': '小有惊喜，别急，慢慢来。',
         '小小吉': '微光时刻，做点小事也能开心。',
-        '大忌': '诸事不顺，今天宜保守，别硬碰硬。',
-        '中忌': '容易遇到小阻碍，先稳住节奏。',
-        '小忌': '有点小背，重要决定缓一缓。',
-        '小小忌': '小磕碰而已，笑一笑就过去了。',
+        '大凶': '诸事不顺，今天宜保守，别硬碰硬。',
+        '中凶': '容易遇到小阻碍，先稳住节奏。',
+        '小凶': '有点小背，重要决定缓一缓。',
+        '小小凶': '小磕碰而已，笑一笑就过去了。',
+            '凶': '有些小风险，谨慎一点就好。',
         '平': '平平淡淡，按部就班就好。',
         '中平': '不好不坏，适合做日常小事。',
         '小平': '稍微平淡，给自己留点休息。',
@@ -1125,7 +1126,7 @@ class MiscConfig:
         self.fortuneTitle = (str(self.fortuneTitle or '').strip()
                              or '【今日运势】{player}：{level}')
         self.fortuneYiPrefix = str(self.fortuneYiPrefix or '').strip() or '宜-'
-        self.fortuneJiPrefix = str(self.fortuneJiPrefix or '').strip() or '忌-'
+        self.fortuneJiPrefix = str(self.fortuneJiPrefix or '').strip() or '凶-'
         self.fortuneGoodText = str(self.fortuneGoodText or '').strip() or '诸事大顺'
         self.fortuneBadText = str(self.fortuneBadText or '').strip() or '诸事不顺'
         self.fortuneMaxItems = _clamp_int(self.fortuneMaxItems, 1, 5)
@@ -1135,9 +1136,16 @@ class MiscConfig:
                 weights[str(key)] = max(0, int(value))
             except (TypeError, ValueError):
                 continue
+        legacy_bad = {'大忌': '大凶', '中忌': '中凶', '小忌': '小凶', '小小忌': '小小凶'}
+        for old_level, new_level in legacy_bad.items():
+            if old_level in weights:
+                weights.setdefault(new_level, weights[old_level])
+                weights.pop(old_level, None)
+        if '凶' not in weights:
+            weights['凶'] = 4
         self.fortuneLevelWeights = weights or {
             '大吉': 1, '中吉': 3, '小吉': 5, '小小吉': 6,
-            '大忌': 1, '中忌': 3, '小忌': 5, '小小忌': 6,
+            '大凶': 1, '中凶': 3, '小凶': 5, '小小凶': 6, '凶': 4,
             '平': 10, '中平': 8, '小平': 8,
         }
         texts = {}
@@ -1145,15 +1153,22 @@ class MiscConfig:
             text = str(value or '').strip()
             if text:
                 texts[str(key)] = text
+        for old_level, new_level in legacy_bad.items():
+            if old_level in texts:
+                texts.setdefault(new_level, texts[old_level])
+                texts.pop(old_level, None)
+        if '凶' not in texts:
+            texts['凶'] = '有些小风险，谨慎一点就好。'
         self.fortuneLevelTexts = texts or {
             '大吉': '诸事大顺，适合把想做的事推进一大步。',
             '中吉': '整体顺遂，按计划走会有不错的回报。',
             '小吉': '小有惊喜，别急，慢慢来。',
             '小小吉': '微光时刻，做点小事也能开心。',
-            '大忌': '诸事不顺，今天宜保守，别硬碰硬。',
-            '中忌': '容易遇到小阻碍，先稳住节奏。',
-            '小忌': '有点小背，重要决定缓一缓。',
-            '小小忌': '小磕碰而已，笑一笑就过去了。',
+            '大凶': '诸事不顺，今天宜保守，别硬碰硬。',
+            '中凶': '容易遇到小阻碍，先稳住节奏。',
+            '小凶': '有点小背，重要决定缓一缓。',
+            '小小凶': '小磕碰而已，笑一笑就过去了。',
+            '凶': '有些小风险，谨慎一点就好。',
             '平': '平平淡淡，按部就班就好。',
             '中平': '不好不坏，适合做日常小事。',
             '小平': '稍微平淡，给自己留点休息。',

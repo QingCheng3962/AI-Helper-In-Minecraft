@@ -138,7 +138,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
     - 关：所有群消息直接转发
   - 网站 API 记录不受这个开关影响
 - **签到运势**
-  - 11 档：大吉/中吉/小吉/小小吉/大忌/中忌/小忌/小小忌/平/中平/小平
+  - 12 档：吉（大吉/中吉/小吉/小小吉）、凶（大凶/中凶/小凶/小小凶/凶）、平（平/中平/小平）
   - `misc.fortuneTitle` / `fortuneYiPrefix` / `fortuneJiPrefix` 三个开头语可配置
   - `fortuneLevelTexts`、`fortuneLevelWeights`、`fortuneYiPool`、`fortuneJiPool` 可配置
   - 运势按日期+玩家固定；签到成功后附带一条运势；`[提示词]今日运势` 可单独查

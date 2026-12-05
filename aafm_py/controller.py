@@ -2267,7 +2267,7 @@ class Controller:
     def _maybe_bot_literal(self, player: str, content: str, raw: str = '') -> bool:
         """[Bot]Help / [Bot]运势 / [Bot]签到 等固定菜单命令。"""
         text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
-        m = re.match(r'^\s*\[Bot\]\s*(.+)$', text, re.I)
+        m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
         if not m:
             return False
         cmd = m.group(1).strip().lower()
@@ -2290,7 +2290,7 @@ class Controller:
     def _maybe_bot_movement(self, player: str, content: str, raw: str = '') -> bool:
         """[Bot]向前/后/左/右/左后... 或 [Bot]走到 x,z → 交给 mineflayer 行走。"""
         text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
-        m = re.match(r'^\s*\[Bot\]\s*(.+)$', text, re.I)
+        m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
         if not m:
             return False
         body = m.group(1).strip()
@@ -2319,8 +2319,8 @@ class Controller:
             if not self._engine.running:
                 self.send_chat('【Bot】我还没上线，暂时走不了。')
                 return True
-            self._engine.send({'type': 'move', 'direction': direction,
-                               'durationMs': int(seconds * 1000)})
+            # 真正的移动由 bot_engine.js 直接解析并执行；这里只负责回复，
+            # 不再重复发 stdin 命令，避免两个移动定时器互相打断。
             self.send_chat(f'【Bot】向{self._dir_label(direction)}走 {seconds:g} 秒。')
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[Bot移动] {player} → {direction} {seconds:g}s'})
@@ -2332,7 +2332,7 @@ class Controller:
                 self.send_chat('【Bot】我还没上线，暂时走不了。')
                 return True
             x, z = float(cm.group(1)), float(cm.group(2))
-            self._engine.send({'type': 'walkTo', 'x': x, 'z': z})
+            # 移动由 Node 端直接执行，Python 只回复。
             self.send_chat(f'【Bot】开始走向 x={x:g}, z={z:g}。')
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[Bot移动] {player} → x={x:g}, z={z:g}'})

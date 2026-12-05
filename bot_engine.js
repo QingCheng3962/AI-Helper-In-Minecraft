@@ -54,6 +54,15 @@ try {
 
 const mineflayer = require('mineflayer');
 const Vec3 = require('vec3');
+let pathfinderPlugin = null, PathfinderGoals = null, PathfinderMovements = null;
+try {
+    const pf = require('mineflayer-pathfinder');
+    pathfinderPlugin = pf.pathfinder;
+    PathfinderGoals = pf.goals;
+    PathfinderMovements = pf.Movements;
+} catch (e) {
+    log('warn', 'mineflayer-pathfinder 不可用，将退回 controlState 移动');
+}
 
 function emitEvent(obj) {
     process.stdout.write(JSON.stringify(obj) + '\n');
@@ -206,6 +215,25 @@ try {
 } catch (e) {
     logError('createBot failed: ' + (e && e.message));
     process.exit(1);
+}
+
+if (pathfinderPlugin) {
+    try {
+        bot.loadPlugin(pathfinderPlugin);
+        bot.on('goal_reached', () => {
+            stopMovement(true);
+            emitEvent({ event: 'moveDone', reason: 'arrived' });
+        });
+        bot.on('path_update', (r) => {
+            if (r && r.status === 'noPath') {
+                stopMovement(true);
+                emitEvent({ event: 'moveError', reason: 'no_path' });
+            }
+        });
+    } catch (e) {
+        log('warn', '加载 mineflayer-pathfinder 失败: ' + e.message);
+        pathfinderPlugin = null;
+    }
 }
 
 // --- Optional handlers (quiz / autoeat from the original small project) ---
@@ -424,6 +452,10 @@ bot.on('message', (jsonMsg, position) => {
     const chat = parseChat(raw);
     if (chat) {
         if (chat.player && bot.username && chat.player.toLowerCase() === bot.username.toLowerCase()) return;
+        // 服务端实测时，聊天内容直接由 Node 解析一次，避免 Python -> stdin 链路丢命令。
+        if (handleLocalBotCommand(chat.content) || handleLocalBotCommand(raw)) {
+            log('info', '本地移动指令：' + chat.content);
+        }
         emitEvent({
             event: 'chat',
             player: chat.player,
@@ -535,6 +567,11 @@ function stopMovement(quiet) {
     if (moveTimer) { clearTimeout(moveTimer); moveTimer = null; }
     if (moveInterval) { clearInterval(moveInterval); moveInterval = null; }
     try {
+        if (bot && bot.pathfinder && typeof bot.pathfinder.stop === 'function') {
+            bot.pathfinder.stop();
+        }
+    } catch (e) { /* ignore */ }
+    try {
         if (bot) {
             ['forward', 'back', 'left', 'right', 'jump', 'sprint'].forEach((k) => {
                 bot.setControlState(k, false);
@@ -550,21 +587,60 @@ function moveDirection(direction, durationMs) {
         return;
     }
     stopMovement(true);
+    try {
+        if (!bot.physicsEnabled) {
+            bot.physicsEnabled = true;
+            log('warn', 'Bot 物理已自动开启，否则不会移动。');
+        }
+    } catch (e) { /* ignore */ }
+
+    const ms = Math.max(200, Math.min(10000, Number(durationMs) || 1200));
     const states = {
-        forward: ['forward'],
-        back: ['back'],
-        left: ['left'],
-        right: ['right'],
-        left_forward: ['left', 'forward'],
-        right_forward: ['right', 'forward'],
-        left_back: ['left', 'back'],
-        right_back: ['right', 'back']
+        forward: ['forward'], back: ['back'], left: ['left'], right: ['right'],
+        left_forward: ['left', 'forward'], right_forward: ['right', 'forward'],
+        left_back: ['left', 'back'], right_back: ['right', 'back']
     };
     const keys = states[direction] || states.forward;
-    const ms = Math.max(200, Math.min(10000, Number(durationMs) || 1200));
+
+    // 优先 pathfinder：真实寻路比单纯 controlState 稳，能绕开障碍。
+    if (pathfinderPlugin && PathfinderGoals && PathfinderMovements && bot.pathfinder) {
+        try {
+            const yaw = Number(bot.entity.yaw) || 0;
+            const dirVec = (() => {
+                switch (direction) {
+                    case 'back': return { x: Math.sin(yaw), z: -Math.cos(yaw) };
+                    case 'left': return { x: Math.cos(yaw), z: Math.sin(yaw) };
+                    case 'right': return { x: -Math.cos(yaw), z: -Math.sin(yaw) };
+                    case 'left_forward': return { x: -Math.sin(yaw) + Math.cos(yaw), z: Math.cos(yaw) + Math.sin(yaw) };
+                    case 'right_forward': return { x: -Math.sin(yaw) - Math.cos(yaw), z: Math.cos(yaw) - Math.sin(yaw) };
+                    case 'left_back': return { x: Math.sin(yaw) + Math.cos(yaw), z: -Math.cos(yaw) + Math.sin(yaw) };
+                    case 'right_back': return { x: Math.sin(yaw) - Math.cos(yaw), z: -Math.cos(yaw) - Math.sin(yaw) };
+                    default: return { x: -Math.sin(yaw), z: Math.cos(yaw) };
+                }
+            })();
+            const dist = Math.max(2.5, Math.min(18, ms / 1000 * 3.0));
+            const pos = bot.entity.position;
+            const target = { x: pos.x + dirVec.x * dist, y: Math.floor(pos.y), z: pos.z + dirVec.z * dist };
+            bot.pathfinder.setMovements(new PathfinderMovements(bot));
+            bot.pathfinder.setGoal(new PathfinderGoals.GoalNear(target.x, target.y, target.z, 1));
+            moveStartedAt = Date.now();
+            emitEvent({ event: 'moveStarted', direction: direction, durationMs: ms,
+                        physics: !!bot.physicsEnabled, pos: bot.entity.position, mode: 'pathfinder' });
+            moveTimer = setTimeout(() => {
+                stopMovement(true);
+                emitEvent({ event: 'moveDone', reason: 'duration', direction: direction });
+            }, ms + 800);
+            return;
+        } catch (e) {
+            log('warn', 'pathfinder 移动失败，退回 controlState: ' + e.message);
+            stopMovement(true);
+        }
+    }
+
     keys.forEach((key) => bot.setControlState(key, true));
     moveStartedAt = Date.now();
-    emitEvent({ event: 'moveStarted', direction: direction, durationMs: ms });
+    emitEvent({ event: 'moveStarted', direction: direction, durationMs: ms,
+                physics: !!bot.physicsEnabled, pos: bot.entity.position, mode: 'control' });
     moveTimer = setTimeout(() => {
         stopMovement(true);
         emitEvent({ event: 'moveDone', reason: 'duration', direction: direction });
@@ -584,7 +660,25 @@ function walkTo(x, z) {
         return;
     }
     moveStartedAt = Date.now();
-    emitEvent({ event: 'moveStarted', direction: 'walkTo', x: targetX, z: targetZ });
+
+    if (pathfinderPlugin && PathfinderGoals && PathfinderMovements && bot.pathfinder) {
+        try {
+            const pos = bot.entity.position;
+            bot.pathfinder.setMovements(new PathfinderMovements(bot));
+            bot.pathfinder.setGoal(new PathfinderGoals.GoalNear(targetX, Math.floor(pos.y), targetZ, 1));
+            emitEvent({ event: 'moveStarted', direction: 'walkTo', x: targetX, z: targetZ, mode: 'pathfinder' });
+            moveTimer = setTimeout(() => {
+                stopMovement(true);
+                emitEvent({ event: 'moveDone', reason: 'timeout', x: targetX, z: targetZ });
+            }, 30000);
+            return;
+        } catch (e) {
+            log('warn', 'pathfinder 坐标移动失败，退回 controlState: ' + e.message);
+            stopMovement(true);
+        }
+    }
+
+    emitEvent({ event: 'moveStarted', direction: 'walkTo', x: targetX, z: targetZ, mode: 'control' });
     moveInterval = setInterval(() => {
         try {
             if (!bot || !bot.entity) { stopMovement(true); return; }
@@ -607,6 +701,37 @@ function walkTo(x, z) {
             emitEvent({ event: 'moveError', reason: String((e && e.message) || e) });
         }
     }, 250);
+}
+
+function handleLocalBotCommand(content) {
+    const text = String(content || '').replace(/[&§][0-9a-fk-or]/gi, '').trim();
+    const m = text.match(/(?:^|[\s>»:：])\[Bot\]\s*(.+)$/i);
+    if (!m) return false;
+    const body = m[1].trim();
+    if (!body) return false;
+    if (body === '停止' || body === '停下' || body === '停' || body.toLowerCase() === 'stop') {
+        stopMovement();
+        emitEvent({ event: 'moveDone', reason: 'stopped' });
+        return true;
+    }
+    const dirs = {
+        '向前': 'forward', '前进': 'forward', '前': 'forward',
+        '向后': 'back', '后退': 'back', '后': 'back',
+        '向左': 'left', '左': 'left', '向右': 'right', '右': 'right',
+        '左后': 'left_back', '左前': 'left_forward',
+        '右后': 'right_back', '右前': 'right_forward'
+    };
+    const dm = body.match(/^(向前|前进|向后|后退|向左|向右|左后|右后|左前|右前|前|后|左|右)(?:\s*(\d+(?:\.\d+)?)\s*秒)?$/);
+    if (dm) {
+        moveDirection(dirs[dm[1]] || 'forward', dm[2] ? Number(dm[2]) * 1000 : 1200);
+        return true;
+    }
+    const cm = body.match(/(?:走到|前往|移动到|移动至|去)\s*x?\s*[=:：]?\s*(-?\d+(?:\.\d+)?)\s*[,，\s]+z?\s*[=:：]?\s*(-?\d+(?:\.\d+)?)/i);
+    if (cm) {
+        walkTo(Number(cm[1]), Number(cm[2]));
+        return true;
+    }
+    return false;
 }
 
 // --- Stdin commands ---

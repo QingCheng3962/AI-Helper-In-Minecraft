@@ -65,7 +65,7 @@
 - **Bot 移动**：聊天发 `[Bot]向前/向后/向左/向右/左后/右后/左前/右前`（可加 `2秒`）或 `[Bot]走到 x,z`，由 mineflayer 执行方向移动 / 简单直线步行；支持 `[Bot]停止`。
 - **群发命令**：GUI「杂项」页由群发私聊改为命令模板，支持 `{player}` 占位符；含占位符时对在线玩家逐个执行，不含时只执行一次。
 - **QQ 转发开关**：新增 `qq.forwardRequireToolTrigger`；开启后群消息必须包含 `qq.toolTrigger`（默认 `[AI工具]`）才转发到 MC，关闭则直接转发；网站 API 记录不受影响。
-- **签到吉凶日历**：新增 11 档运势（大吉/中吉/小吉/小小吉/大忌/中忌/小忌/小小忌/平/中平/小平）；`fortuneTitle`、`fortuneYiPrefix`、`fortuneJiPrefix` 和宜/忌词库可配置；签到成功后附带今日运势，`[提示词]今日运势` 可单独查询。
+- **签到吉凶日历**：新增 12 档运势（吉：大吉/中吉/小吉/小小吉；凶：大凶/中凶/小凶/小小凶/凶；平：平/中平/小平）；`fortuneTitle`、`fortuneYiPrefix`、`fortuneJiPrefix` 和宜/凶词库可配置；签到成功后附带今日运势，`[提示词]今日运势` 可单独查询。
 - **产物命名 / 同步发版**：客户端 `AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>`，服务端 `...-Server-<GameVersion>`；Thinker（CustomThinker.exe）与服务端插件必须同版本共同更新。
 
 ### v0.3.9

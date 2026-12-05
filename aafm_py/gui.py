@@ -1136,7 +1136,7 @@ class AiPlayerGUI:
         ttk.Label(ck, text='宜开头语').grid(row=15, column=0, sticky='w', padx=4, pady=3)
         ttk.Entry(ck, textvariable=self.var_fortune_yi, width=12).grid(
             row=15, column=1, sticky='w', padx=4)
-        ttk.Label(ck, text='忌开头语').grid(row=15, column=2, sticky='e', padx=(12, 4))
+        ttk.Label(ck, text='凶开头语').grid(row=15, column=2, sticky='e', padx=(12, 4))
         ttk.Entry(ck, textvariable=self.var_fortune_ji, width=12).grid(
             row=15, column=3, sticky='w', padx=4)
         ttk.Label(ck, text='宜/忌词库和 11 档文案可在 config.json 的 misc.fortune* 里改',
