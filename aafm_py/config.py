@@ -453,6 +453,13 @@ class ChatLogConfig:
     publicBase: str = ''          # 公网地址，例如 https://example.com:8765（空=本机 127.0.0.1:图片服务端口）
     pageTitle: str = '服务器聊天记录'
     maxEntries: int = 50000
+    # 只记录包含关键词的聊天（关键词为空时 keywordOnly 自动失效）
+    keywords: List[str] = field(default_factory=lambda: [
+        '[Bot]', '求助', '交易', '举报', '管理', '外挂', '诈骗', '刷屏'
+    ])
+    keywordOnly: bool = True
+    # 保留 & / § 颜色代码，网页端按原版颜色渲染
+    colorCodes: bool = True
 
     def validate(self) -> None:
         self.publicBase = str(self.publicBase or '').strip().rstrip('/')
@@ -461,6 +468,10 @@ class ChatLogConfig:
             self.maxEntries = max(1000, min(500000, int(self.maxEntries)))
         except (TypeError, ValueError):
             self.maxEntries = 50000
+        self.enabled = bool(self.enabled)
+        self.keywords = [str(x).strip() for x in (self.keywords or []) if str(x).strip()]
+        self.keywordOnly = bool(self.keywordOnly) and bool(self.keywords)
+        self.colorCodes = bool(self.colorCodes)
 
 
 @dataclass
@@ -596,6 +607,8 @@ class QqConfig:
     # QQ -> MC relay: whether group messages are posted into MC chat. Turning it
     # off only stops forwarding; the QQ/OneBot connection keeps running.
     qqToMcEnabled: bool = True
+    # 开：群消息必须包含「群内工具提示词」才转发到 MC；关：直接转发。
+    forwardRequireToolTrigger: bool = False
     mcTrigger: str = '[sentQ]'
     mcTargetGroup: str = ''
     mcFormat: str = '[MC] {player}：{message}'
@@ -653,6 +666,7 @@ class QqConfig:
         self.mcCooldownSeconds = _clamp_int(self.mcCooldownSeconds, 0, 3600)
         self.mcToQqEnabled = bool(self.mcToQqEnabled)
         self.qqToMcEnabled = bool(self.qqToMcEnabled)
+        self.forwardRequireToolTrigger = bool(self.forwardRequireToolTrigger)
         if not self.mcSuccessMsg:
             self.mcSuccessMsg = '&a@{player}转述成功'
         if not self.mcFailureMsg:
@@ -980,7 +994,49 @@ class MiscConfig:
     checkinRepeatText: str = '【签到】{player} 今天已经签过啦，明天再来～（已连续 {streak} 天）'
     checkinOffText: str = '【签到】签到功能没开（服主可在「杂项」页打开）'
 
-    # ---------------- 群发私聊（/msg 所有在线玩家）----------------
+    # ---------------- 每日运势（签到附带的日历式吉凶） ----------------
+    fortuneEnabled: bool = True
+    # {player} / {level} / {date} / {good} / {bad}
+    fortuneTitle: str = '【今日运势】{player}：{level}'
+    fortuneYiPrefix: str = '宜-'
+    fortuneJiPrefix: str = '忌-'
+    fortuneGoodText: str = '诸事大顺'
+    fortuneBadText: str = '诸事不顺'
+    fortuneMaxItems: int = 2
+    fortuneLevelWeights: Dict[str, int] = field(default_factory=lambda: {
+        '大吉': 1, '中吉': 3, '小吉': 5, '小小吉': 6,
+        '大忌': 1, '中忌': 3, '小忌': 5, '小小忌': 6,
+        '平': 10, '中平': 8, '小平': 8,
+    })
+    fortuneLevelTexts: Dict[str, str] = field(default_factory=lambda: {
+        '大吉': '诸事大顺，适合把想做的事推进一大步。',
+        '中吉': '整体顺遂，按计划走会有不错的回报。',
+        '小吉': '小有惊喜，别急，慢慢来。',
+        '小小吉': '微光时刻，做点小事也能开心。',
+        '大忌': '诸事不顺，今天宜保守，别硬碰硬。',
+        '中忌': '容易遇到小阻碍，先稳住节奏。',
+        '小忌': '有点小背，重要决定缓一缓。',
+        '小小忌': '小磕碰而已，笑一笑就过去了。',
+        '平': '平平淡淡，按部就班就好。',
+        '中平': '不好不坏，适合做日常小事。',
+        '小平': '稍微平淡，给自己留点休息。',
+    })
+    fortuneYiPool: List[str] = field(default_factory=lambda: [
+        '钓鱼（耐心会带来收获）', '炒菜（火候正好，适合犒劳自己）',
+        '整理房间（顺手会翻出小惊喜）', '散步（路上容易遇到好消息）',
+        '早睡（明天精神更好）', '和朋友聊天（容易聊出共鸣）',
+        '刷视频（能刷到有用灵感）', '写点东西（思路比平时顺）',
+        '运动（出点汗心情会变好）', '认真吃饭（胃和心情都被照顾）',
+    ])
+    fortuneJiPool: List[str] = field(default_factory=lambda: [
+        '和人争吵（容易一句话上头）', '熬夜刷视频（时间会悄悄溜走）',
+        '冲动消费（买完可能后悔）', '翻旧账（越聊越堵）',
+        '硬撑（累了就歇）', '暴饮暴食（胃会抗议）',
+        '过度比较（容易内耗）', '把话说太满（留点余地）',
+        '拖延（越拖越焦虑）', '走夜路（注意安全）',
+    ])
+
+    # ---------------- 群发命令（对在线玩家执行命令模板） ----------------
     # 每两个玩家之间的间隔（秒），防止刷太快被服务器当刷屏踢下线
     massGapSeconds: float = 0.5
     # 群发时是否跳过机器人自己和在线名单里不像玩家名的条目
@@ -1051,6 +1107,49 @@ class MiscConfig:
         self.mcChatPrintMaxPerMinute = _clamp_int(self.mcChatPrintMaxPerMinute, 0, 600)
         self.mcChatPrintMinInterval = _clamp_float(self.mcChatPrintMinInterval, 0.0, 60.0)
         self.mcChatPrintDryRun = bool(self.mcChatPrintDryRun)
+        self.fortuneEnabled = bool(self.fortuneEnabled)
+        self.fortuneTitle = (str(self.fortuneTitle or '').strip()
+                             or '【今日运势】{player}：{level}')
+        self.fortuneYiPrefix = str(self.fortuneYiPrefix or '').strip() or '宜-'
+        self.fortuneJiPrefix = str(self.fortuneJiPrefix or '').strip() or '忌-'
+        self.fortuneGoodText = str(self.fortuneGoodText or '').strip() or '诸事大顺'
+        self.fortuneBadText = str(self.fortuneBadText or '').strip() or '诸事不顺'
+        self.fortuneMaxItems = _clamp_int(self.fortuneMaxItems, 1, 5)
+        weights = {}
+        for key, value in (self.fortuneLevelWeights or {}).items():
+            try:
+                weights[str(key)] = max(0, int(value))
+            except (TypeError, ValueError):
+                continue
+        self.fortuneLevelWeights = weights or {
+            '大吉': 1, '中吉': 3, '小吉': 5, '小小吉': 6,
+            '大忌': 1, '中忌': 3, '小忌': 5, '小小忌': 6,
+            '平': 10, '中平': 8, '小平': 8,
+        }
+        texts = {}
+        for key, value in (self.fortuneLevelTexts or {}).items():
+            text = str(value or '').strip()
+            if text:
+                texts[str(key)] = text
+        self.fortuneLevelTexts = texts or {
+            '大吉': '诸事大顺，适合把想做的事推进一大步。',
+            '中吉': '整体顺遂，按计划走会有不错的回报。',
+            '小吉': '小有惊喜，别急，慢慢来。',
+            '小小吉': '微光时刻，做点小事也能开心。',
+            '大忌': '诸事不顺，今天宜保守，别硬碰硬。',
+            '中忌': '容易遇到小阻碍，先稳住节奏。',
+            '小忌': '有点小背，重要决定缓一缓。',
+            '小小忌': '小磕碰而已，笑一笑就过去了。',
+            '平': '平平淡淡，按部就班就好。',
+            '中平': '不好不坏，适合做日常小事。',
+            '小平': '稍微平淡，给自己留点休息。',
+        }
+        self.fortuneYiPool = [str(x).strip() for x in (self.fortuneYiPool or []) if str(x).strip()]
+        self.fortuneJiPool = [str(x).strip() for x in (self.fortuneJiPool or []) if str(x).strip()]
+        if not self.fortuneYiPool:
+            self.fortuneYiPool = ['散步（慢慢走，心会静下来）', '认真吃饭（照顾好自己）']
+        if not self.fortuneJiPool:
+            self.fortuneJiPool = ['和人争吵（容易上头）', '熬夜刷视频（时间溜走）']
 
     def source_name(self) -> str:
         """来源的中文名（给文案里的 {source} 用）。"""

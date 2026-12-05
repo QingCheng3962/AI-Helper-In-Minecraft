@@ -2,7 +2,7 @@
 
 # AI Helper In Minecraft
 
-**Current version: v0.3.9** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
+**Current version: v0.3.10** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
 
 A "client-less" Minecraft AI player: it never opens the game itself. A GUI drives a mineflayer engine to join a server, and a large language model powers the in-game chat behaviour.
 
@@ -31,7 +31,16 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 
 ## Changelog
 
-> Only v0.3.9 / v0.3.8 / v0.3.7 are kept here; older entries (v0.3.5 and earlier) live in [更新日志.md](更新日志.md).
+> Only v0.3.10 / v0.3.9 / v0.3.8 are kept here; older entries (v0.3.5 and earlier) live in [更新日志.md](更新日志.md).
+
+### v0.3.10
+
+- **Chat-log keywords + vanilla colors**: configurable `chatlog.keywords` / `keywordOnly`; optional keyword-only recording; preserve `&`/`§` color codes and render vanilla colors on the `/chat` page.
+- **Bot movement**: chat commands `[Bot]forward/back/left/right/...` (optional seconds) or `[Bot]walk to x,z`; mineflayer executes direction control / simple straight-line walking; `[Bot]stop` supported.
+- **Mass command**: the Misc tab now sends a command template to online players instead of private messages; `{player}` is replaced per player, otherwise the command runs once.
+- **QQ relay toggle**: `qq.forwardRequireToolTrigger` requires `qq.toolTrigger` (default `[AI工具]`) before forwarding a group message to MC; when off, relay everything as before. Website API recording is unaffected.
+- **Check-in fortune**: 11 fortune levels (大吉/中吉/.../平/中平/小平); configurable title, 宜/忌 prefixes and pools; attached after check-in and available via `[trigger]今日运势`.
+- **Release naming / synchronized versioning**: client `AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>`, server `...-Server-<GameVersion>`; Thinker (CustomThinker.exe) and the server plugin must ship together with the same version.
 
 ### v0.3.9
 

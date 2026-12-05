@@ -14,12 +14,18 @@ namespace AafmSetup
     static class Program
     {
         const string MAGIC = "AAFMINS1";
-        internal const string VERSION = "0.3.9";
+        internal const string VERSION = "0.3.10";
         const int FOOTER = 48;   // magic(8) + appOff(8) + appLen(8) + napOff(8) + napLen(8) + crc-ish(8)
 
         [STAThread]
         static void Main(string[] args)
         {
+            try
+            {
+                File.WriteAllText(Path.Combine(Path.GetTempPath(), "aafm-install-start.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " args=" + string.Join("|", args) + "\r\n");
+            }
+            catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             var opts = ParseArgs(args);
@@ -192,6 +198,12 @@ namespace AafmSetup
             }
             catch (Exception e)
             {
+                try
+                {
+                    File.AppendAllText(Path.Combine(Path.GetTempPath(), "aafm-install-error.log"),
+                        DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + e + "\r\n");
+                }
+                catch { }
                 Fail(log, "安装失败：" + e.Message);
                 return 1;
             }
@@ -199,6 +211,12 @@ namespace AafmSetup
 
         internal static void Fail(Action<string> log, string message)
         {
+            try
+            {
+                File.AppendAllText(Path.Combine(Path.GetTempPath(), "aafm-install-error.log"),
+                    DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + message + "\r\n");
+            }
+            catch { }
             if (log != null) log(message);
             MessageBox.Show(message, "AI Helper 安装程序", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
@@ -210,6 +228,7 @@ namespace AafmSetup
             sb.AppendLine("安装目录：" + targetDir);
             sb.AppendLine("安装时间：" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             sb.AppendLine("NapCat：" + (withNapcat ? "已安装" : "未安装"));
+            sb.AppendLine("SnowLuma：已内置（位于 SnowLuma 目录）");
             sb.AppendLine();
             sb.AppendLine("启动方式：双击安装目录里的 AIHelper.exe（或桌面快捷方式）");
             sb.AppendLine("数据文件：data.db（好感度/写书进度/提示词模板/QQ 账号）、daily.db（每日数据）");
@@ -416,6 +435,10 @@ namespace AafmSetup
             napcatBox.Checked = true;
             napcatBox.CheckedChanged += delegate { UpdateSizeHint(); };
             Controls.Add(napcatBox);
+            Label snowLabel = new Label();
+            snowLabel.Text = "SnowLuma 已内置（D 盘版本）";
+            snowLabel.SetBounds(96, 222, 300, 22);
+            Controls.Add(snowLabel);
 
             sizeHint.ForeColor = Color.FromArgb(122, 138, 158);
             sizeHint.SetBounds(96, 222, 540, 20);
@@ -487,8 +510,8 @@ namespace AafmSetup
         void UpdateSizeHint()
         {
             sizeHint.Text = napcatBox.Checked
-                ? "预计释放约 330 MB（含 NapCat 约 110 MB）· 全部功能已内置，装完即用"
-                : "预计释放约 220 MB（不含 NapCat）· QQ 转述需要 NapCat，可之后单独安装";
+                ? "预计释放约 440 MB（含 NapCat + SnowLuma）· 全部功能已内置，装完即用"
+                : "预计释放约 330 MB（不含 NapCat，含 SnowLuma）· QQ 转述需要 NapCat，可之后单独安装";
         }
 
         static string defaultInstallDir()

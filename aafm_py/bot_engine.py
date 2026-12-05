@@ -162,6 +162,18 @@ class BotEngine:
     def say_result(self, text: str) -> SendResult:
         return self.send_result({'type': 'chat', 'text': text})
 
+    def move(self, direction: str, duration_seconds: float = 1.2) -> bool:
+        """方向移动：forward/back/left/right/left_forward/..."""
+        return self.send({'type': 'move', 'direction': str(direction or 'forward'),
+                          'durationMs': int(max(0.2, min(10.0, float(duration_seconds))) * 1000)})
+
+    def walk_to(self, x: float, z: float) -> bool:
+        """走到指定 x,z（简单直线步行，不需要 pathfinder）。"""
+        return self.send({'type': 'walkTo', 'x': float(x), 'z': float(z)})
+
+    def stop_move(self) -> bool:
+        return self.send({'type': 'stopMove'})
+
     def set_autoeat(self, enabled: bool) -> bool:
         return self.send({'type': 'setAutoeat', 'enabled': bool(enabled)})
 

@@ -1615,6 +1615,12 @@ class Controller:
 
     def _relay_qq_message(self, ev: Dict[str, Any]) -> None:
         qq = self.config.qq
+        tool_trigger = self._qq_tool_trigger()
+        content_raw = str(ev.get('content') or '')
+        # 开了「必须带群内工具提示词」时，只有含该提示词的消息才转发到 MC。
+        # 网站 API 记录不受影响，仍然是完整群消息。
+        mc_forward_allowed = (not qq.forwardRequireToolTrigger
+                              or (bool(tool_trigger) and tool_trigger in content_raw))
         # QQ 群内命令（如 [AI]在线玩家）只回复群，不转发到 MC / 网站。
         if self._handle_qq_command(ev):
             return
@@ -1643,6 +1649,11 @@ class Controller:
         # OneBot connection (and MC->QQ) keeps running.
         if not qq.qqToMcEnabled:
             return
+        if not mc_forward_allowed:
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': '[QQ] 未带群内工具提示词，已跳过转发到 MC：'
+                                      + content_raw[:80]})
+            return
         if not self._engine.running:
             # Surface *why* nothing was forwarded instead of silently dropping.
             now = time.time()
@@ -1653,6 +1664,8 @@ class Controller:
                                           '请先点顶部「连接」进入服务器。'})
             return
         content = ev.get('content') or ''
+        if qq.forwardRequireToolTrigger and tool_trigger:
+            content = content.replace(tool_trigger, '', 1).strip()
         if qq.imageAsLink and (saved_images or saved_videos):
             content = self._attach_image_links(ev, content, saved_images, saved_videos)
         # 下载失败/未开转链接时，把内部标记还原成可读占位符。
@@ -1770,6 +1783,10 @@ class Controller:
                     threading.Thread(target=self._qq_music_worker,
                                      args=(group_id, query), daemon=True).start()
                 return True
+        if getattr(self.config.qq, 'forwardRequireToolTrigger', False):
+            # 开了「必须带工具提示词」时，未知内容不当作工具命令消费，
+            # 让它带着提示词转发到 MC。
+            return False
         self._qq_send_text(group_id, '不认识的工具命令。\n' + self._qq_usage())
         return True
 
@@ -2247,6 +2264,64 @@ class Controller:
                 return tok
         return tokens[0] if tokens else '[AI]'
 
+    def _maybe_bot_movement(self, player: str, content: str, raw: str = '') -> bool:
+        """[Bot]向前/后/左/右/左后... 或 [Bot]走到 x,z → 交给 mineflayer 行走。"""
+        text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
+        m = re.match(r'^\s*\[Bot\]\s*(.+)$', text, re.I)
+        if not m:
+            return False
+        body = m.group(1).strip()
+        if not body:
+            return False
+        if body in ('停止', '停下', '停', 'stop'):
+            try:
+                self._engine.send({'type': 'stopMove'})
+                self.send_chat('【Bot】已停止移动。')
+            except Exception:  # noqa: BLE001
+                pass
+            return True
+        dirs = {
+            '向前': 'forward', '前进': 'forward', '前': 'forward',
+            '向后': 'back', '后退': 'back', '后': 'back',
+            '向左': 'left', '左': 'left', '向右': 'right', '右': 'right',
+            '左后': 'left_back', '左前': 'left_forward',
+            '右后': 'right_back', '右前': 'right_forward',
+        }
+        dm = re.fullmatch(r'(向前|前进|向后|后退|向左|向右|左后|右后|左前|右前|前|后|左|右)'
+                          r'(?:\s*(\d+(?:\.\d+)?)\s*秒)?', body)
+        if dm:
+            direction = dirs.get(dm.group(1))
+            seconds = float(dm.group(2)) if dm.group(2) else 1.2
+            seconds = max(0.2, min(10.0, seconds))
+            if not self._engine.running:
+                self.send_chat('【Bot】我还没上线，暂时走不了。')
+                return True
+            self._engine.send({'type': 'move', 'direction': direction,
+                               'durationMs': int(seconds * 1000)})
+            self.send_chat(f'【Bot】向{self._dir_label(direction)}走 {seconds:g} 秒。')
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[Bot移动] {player} → {direction} {seconds:g}s'})
+            return True
+        cm = re.search(r'(?:走到|走到|前往|移动到|移动至|去)\s*x?\s*[=:：]?\s*(-?\d+(?:\.\d+)?)'
+                       r'\s*[,，\s]+z?\s*[=:：]?\s*(-?\d+(?:\.\d+)?)', body, re.I)
+        if cm:
+            if not self._engine.running:
+                self.send_chat('【Bot】我还没上线，暂时走不了。')
+                return True
+            x, z = float(cm.group(1)), float(cm.group(2))
+            self._engine.send({'type': 'walkTo', 'x': x, 'z': z})
+            self.send_chat(f'【Bot】开始走向 x={x:g}, z={z:g}。')
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[Bot移动] {player} → x={x:g}, z={z:g}'})
+            return True
+        return False
+
+    @staticmethod
+    def _dir_label(direction: str) -> str:
+        return {'forward': '前', 'back': '后', 'left': '左', 'right': '右',
+                'left_forward': '左前', 'right_forward': '右前',
+                'left_back': '左后', 'right_back': '右后'}.get(direction, direction)
+
     def _maybe_bot_command(self, player: str, content: str, raw: str = '') -> bool:
         """处理 ``[提示词]帮助`` / ``[提示词]好感度`` / ``[提示词]视频推荐`` / ``[提示词]今日幸运值``。
 
@@ -2284,6 +2359,9 @@ class Controller:
                 return True
             if head_low in ('签到', '打卡', 'checkin', 'check-in', '每日签到'):
                 self._do_checkin(player)
+                return True
+            if head_low in ('今日运势', '运势', '今日吉凶', '吉凶', 'fortune'):
+                self._reply_fortune(player)
                 return True
         return False
 
@@ -2379,6 +2457,54 @@ class Controller:
             day = date_str or time.strftime('%Y-%m-%d', time.localtime())
             raw = (day + '|' + str(player or '').strip().lower() + '|' + str(mx)).encode('utf-8')
             return int(hashlib.md5(raw).hexdigest(), 16) % mx + 1
+
+    def _fortune_text(self, player: str, day: Optional[str] = None) -> str:
+        """按日期+玩家生成固定运势：大吉/中吉/.../大忌 + 宜/忌。"""
+        cfg = self._misc()
+        if not cfg.fortuneEnabled:
+            return ''
+        day = day or time.strftime('%Y-%m-%d', time.localtime())
+        seed = int.from_bytes(hashlib.sha256((day + '|' + str(player).lower()).encode('utf-8')).digest()[:8], 'big')
+        rng = random.Random(seed)
+        weights = [(k, max(0, int(v))) for k, v in (cfg.fortuneLevelWeights or {}).items()]
+        weights = [(k, v) for k, v in weights if v > 0]
+        total = sum(v for _, v in weights)
+        level = '平'
+        if total > 0:
+            pick = rng.randrange(total)
+            for k, v in weights:
+                pick -= v
+                if pick < 0:
+                    level = k
+                    break
+        yi_pool = list(cfg.fortuneYiPool or [])
+        ji_pool = list(cfg.fortuneJiPool or [])
+        rng.shuffle(yi_pool)
+        rng.shuffle(ji_pool)
+        n = max(1, int(cfg.fortuneMaxItems or 2))
+        yi = yi_pool[:n]
+        ji = ji_pool[:n]
+        title = (cfg.fortuneTitle or '【今日运势】{player}：{level}').format(
+            player=player, level=level, date=day,
+            good=cfg.fortuneGoodText, bad=cfg.fortuneBadText)
+        parts = [title]
+        level_text = (cfg.fortuneLevelTexts or {}).get(level, '')
+        if level_text:
+            parts.append(level_text)
+        if yi:
+            parts.append('，'.join(str(cfg.fortuneYiPrefix) + item for item in yi))
+        if ji:
+            parts.append('，'.join(str(cfg.fortuneJiPrefix) + item for item in ji))
+        return '｜'.join(parts)
+
+    def _reply_fortune(self, player: str) -> None:
+        line = self._fortune_text(player)
+        if not line:
+            self.send_chat('【今日运势】这个功能没开（服主可在「杂项」页打开）')
+            return
+        self.send_chat(line)
+        self._post_ui({'kind': 'log', 'level': 'info',
+                       'message': f'[今日运势] {player} 查询了今日运势'})
 
     def _reply_lucky(self, player: str) -> None:
         cfg = self._misc()
@@ -2485,6 +2611,10 @@ class Controller:
                     .replace('{streak}', str(info.get('streak') or 0))
                     .replace('{total}', str(info.get('total') or 0)))
             self.send_chat(text + (' ' + status if rewards else ''))
+            if cfg.fortuneEnabled:
+                fortune = self._fortune_text(player)
+                if fortune:
+                    self.send_chat(fortune)
             return
         money, item, count = meta['money'], meta['item'], meta['count']
         items_txt = f'{item} x{count}' if item else ''
@@ -2498,6 +2628,10 @@ class Controller:
                 .replace('{streak}', str(info['streak']))
                 .replace('{total}', str(info['total'])))
         self.send_chat(text.replace('{reward_status}', status) if '{reward_status}' in text else text + ' ' + status)
+        if cfg.fortuneEnabled:
+            fortune = self._fortune_text(player)
+            if fortune:
+                self.send_chat(fortune)
 
     @staticmethod
     def _reward_command(template: str, player: str, value: int,
@@ -2550,17 +2684,17 @@ class Controller:
 
     def mass_message(self, text: str, gap: Optional[float] = None,
                      background: bool = True):
-        """把所有在线玩家私聊一遍（``/msg <玩家> <内容>``）。
+        """群发命令：对在线玩家执行命令模板（支持 {player} 占位符）。
 
-        ``gap`` 是**两个玩家之间的间隔秒数**（默认取杂项页的配置），防止刷太快被踢。
-        ``background=True`` 时丢到后台线程，立刻返回 ``-1``（表示已开始排队）。
+        命令必须以 ``/`` 开头；没有 ``/`` 会自动补。模板里含 ``{player}`` 时
+        对每个在线玩家执行一次；不含时只执行一次。
         """
         text = (text or '').strip()
         if not text:
             return 0
         if self._mass_running:
             self._post_ui({'kind': 'log', 'level': 'warn',
-                           'message': '[群发] 上一次还没发完，稍等一下再点。'})
+                           'message': '[群发] 上一次还没执行完，稍等一下。'})
             return 0
         if background:
             threading.Thread(target=self._mass_worker, args=(text, gap), daemon=True).start()
@@ -2574,8 +2708,20 @@ class Controller:
             g = max(0.0, min(10.0, float(g)))
         except (TypeError, ValueError):
             g = 0.5
+        template = text.strip()
+        if not template.startswith('/'):
+            template = '/' + template
         self._mass_running = True
         try:
+            if '{player}' not in template:
+                self._remember_sent(template)
+                try:
+                    ok = bool(self._engine.say(template))
+                except Exception:  # noqa: BLE001
+                    ok = False
+                self._post_ui({'kind': 'log', 'level': 'info' if ok else 'warn',
+                               'message': f'[群发命令] 执行一次：{template} → {"成功" if ok else "失败"}'})
+                return 1 if ok else 0
             players = self.refresh_player_list()
             me = (self._bot_username or '').strip().lower()
             names: List[str] = []
@@ -2589,30 +2735,26 @@ class Controller:
                     names.append(n)
             if not names:
                 self._post_ui({'kind': 'log', 'level': 'warn',
-                               'message': '[群发] 没拿到在线玩家名单（机器人没连上？）'})
+                               'message': '[群发命令] 没拿到在线玩家名单（机器人没连上？）'})
                 return 0
             self._post_ui({'kind': 'log', 'level': 'info',
-                           'message': f'[群发] 开始私聊 {len(names)} 个玩家，间隔 {g:g} 秒：{text}'})
+                           'message': f'[群发命令] 对 {len(names)} 个玩家执行，间隔 {g:g} 秒：{template}'})
             ok = 0
             for i, name in enumerate(names, 1):
-                cmd = f'/msg {name} '
-                room = max(20, 250 - _mc_len(cmd))
-                body = _mc_clip(text, room)
-                self._remember_sent(cmd + body)     # 自触发防线：记下自己发过的话
+                cmd = template.replace('{player}', name)
+                self._remember_sent(cmd)
                 try:
-                    if self._engine.say(cmd + body):
+                    if self._engine.say(cmd):
                         ok += 1
                 except Exception:  # noqa: BLE001
                     pass
                 if i < len(names) and g > 0:
                     time.sleep(g)
             self._post_ui({'kind': 'log', 'level': 'info',
-                           'message': f'[群发] 完成：{ok}/{len(names)} 个玩家'})
+                           'message': f'[群发命令] 完成：{ok}/{len(names)} 个玩家'})
             return ok
         finally:
             self._mass_running = False
-        self._post_ui({'kind': 'log', 'level': 'info',
-                       'message': f'[幸运值] {player} 查询：{val}/100'})
 
     def _send_bot_help(self, player: str) -> None:
         """私聊玩家：机器人用法（游戏内帮助）。
@@ -2652,9 +2794,10 @@ class Controller:
             '· 点歌：【点歌】歌名 —— 机器人私聊把播放数据发给你（谁点谁听，不吵别人）',
             f'· 停止：【点歌】{stop}；点歌台：【点歌】台（装了 Mod 按 K 也能开）',
             f'· 好感度：{t}好感度 看自己的；{t}好感度 玩家名 看别人的',
-            f'· 视频推荐 / 今日幸运值：{t}视频推荐（{misc.source_name()}前 {vcount} 条，'
-            f'全服 {vcool} 秒冷却）、{t}今日幸运值（每天固定一个）',
+            f'· 视频推荐 / 今日幸运值 / 今日运势：{t}视频推荐（{misc.source_name()}前 {vcount} 条，'
+            f'全服 {vcool} 秒冷却）、{t}今日幸运值、{t}今日运势',
             checkin_line,
+            '· 移动：发 [Bot]向前 / 向后 / 左后 / 右前（可加 2秒），或 [Bot]走到 100,200',
             '· 其它：/tpa 玩家、/home、/sethome、/sit、/lay、/spin 直接跟我说就行',
             '· 完整说明见 HELP.md（或问服主）',
         ]
@@ -2980,23 +3123,35 @@ class Controller:
     # ------------------------------------------------------------------
     def _record_chat(self, kind: str, player: str, text: str, tag: str = '') -> None:
         try:
-            if not getattr(self.config.chatlog, 'enabled', True):
-                return
-            text = re.sub(r'§.', '', str(text or '')).strip()
-            if not text:
+            cfg = self.config.chatlog
+            if not getattr(cfg, 'enabled', True):
                 return
             if kind == 'player' and self._is_self_name(player):
                 return
+            raw_text = str(text or '').strip()
+            if not raw_text:
+                return
+            # 关键词匹配时先去掉颜色代码，避免 &a[Bot] 被当成两个词
+            plain = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', raw_text, flags=re.I).strip()
+            if not plain:
+                return
+            keywords = [str(x).strip() for x in (getattr(cfg, 'keywords', []) or []) if str(x).strip()]
+            if getattr(cfg, 'keywordOnly', False) and keywords:
+                low = plain.lower()
+                if not any(k.lower() in low for k in keywords):
+                    return
             # 服务器会把玩家聊天当系统消息重播：3 秒内相同内容只记一次
             now = time.time()
-            last = self._chat_dedupe.get(text)
+            last = self._chat_dedupe.get(plain)
             if last is not None and now - last < 3.0:
                 return
-            self._chat_dedupe[text] = now
+            self._chat_dedupe[plain] = now
             if len(self._chat_dedupe) > 200:
                 for k in list(self._chat_dedupe)[:100]:
                     self._chat_dedupe.pop(k, None)
-            self.chat_log.record(kind, player, text, tag=tag)
+            # 原版颜色：把 § 统一成 &，网页端按 &0~&f / &l / &o 等还原
+            stored = raw_text.replace('§', '&') if getattr(cfg, 'colorCodes', True) else plain
+            self.chat_log.record(kind, player, stored, tag=tag)
         except Exception:  # noqa: BLE001
             pass
 
@@ -4202,6 +4357,7 @@ class Controller:
             raw = ev.get('raw') or ''
             if raw.strip():
                 self._post_ui({'kind': 'log', 'level': 'server', 'message': raw})
+                self._record_chat('server', '服务器', raw)
                 if self.ai_player:
                     try:
                         self.ai_player.on_server_message(raw)
@@ -4228,6 +4384,8 @@ class Controller:
             if not private and self._check_reconnect_triggers(raw or content):
                 return
             if not private and self._maybe_relay_mc_to_qq(player, content):
+                return
+            if self._maybe_bot_movement(player, content, raw):
                 return
             if self._maybe_bot_command(player, content, raw):
                 return

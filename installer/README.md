@@ -19,7 +19,7 @@ python installer/build_installer.py --no-napcat    # 不带 NapCat
 python installer/build_installer.py --no-napcat --verify   # 构建 + 静默安装自检
 ```
 
-产物：`dist/installer/AIHelper-Setup-v0.3.9.exe`（体积大，已在 `.gitignore`，发布走 GitHub Releases）。
+产物：`dist/installer/AI-Helper-In-Minecraft-0.3.10-Client-1.20-26.3.exe`（体积大，已在 `.gitignore`，发布走 GitHub Releases）。
 
 ## 安装包做了什么
 
@@ -33,7 +33,7 @@ python installer/build_installer.py --no-napcat --verify   # 构建 + 静默安�
 静默安装（脚本/CI 用）：
 
 ```powershell
-AIHelper-Setup-v0.3.9.exe /S /D=D:\Games\AIHelper /NAPCAT=1
+AI-Helper-In-Minecraft-0.3.10-Client-1.20-26.3.exe /S /D=D:\Games\AIHelper /NAPCAT=1
 ```
 
 ## 说明
@@ -41,3 +41,9 @@ AIHelper-Setup-v0.3.9.exe /S /D=D:\Games\AIHelper /NAPCAT=1
 - 安装包**不会**覆盖 `data.db` / `daily.db` / `config.json` 等用户数据（这些不在 payload 里）；
 - NapCat 是可选组件（QQ 转述用），安装时勾选；
 - 内置 Python 的精简方式：复制标准库（跳过 test/idlelib 等）+ 只带 `requirements.txt` 用到的 site-packages，体积约 90 MB（zip 后）。
+
+
+## SnowLuma
+
+安装包会从 `D:\SnowLuma-v1.14.22-win-x64` 复制 SnowLuma 到安装目录的 `SnowLuma/`。
+用户配置、日志、缓存和数据目录不打包，首次运行自行生成。

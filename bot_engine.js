@@ -53,6 +53,7 @@ try {
 } catch (e) { /* 没有 node-fetch 就跳过 */ }
 
 const mineflayer = require('mineflayer');
+const Vec3 = require('vec3');
 
 function emitEvent(obj) {
     process.stdout.write(JSON.stringify(obj) + '\n');
@@ -508,6 +509,7 @@ bot.on('error', (e) => {
 
 bot.on('end', (reason) => {
     endEmitted = true;
+    stopMovement();
     if (autoEat) autoEat.stop();
     if (unlockTimer) { clearTimeout(unlockTimer); unlockTimer = null; }
     emitEvent({ event: 'end', reason: reason == null ? '' : String(reason) });
@@ -517,6 +519,89 @@ bot.on('health', () => {
     emitEvent({ event: 'health', health: bot.health, food: bot.food });
     if (autoEat) autoEat._check();
 });
+
+// --- Movement (mineflayer control states) ---
+let moveTimer = null;
+let moveInterval = null;
+let moveStartedAt = 0;
+
+function stopMovement(quiet) {
+    if (moveTimer) { clearTimeout(moveTimer); moveTimer = null; }
+    if (moveInterval) { clearInterval(moveInterval); moveInterval = null; }
+    try {
+        if (bot) {
+            ['forward', 'back', 'left', 'right', 'jump', 'sprint'].forEach((k) => {
+                bot.setControlState(k, false);
+            });
+        }
+    } catch (e) { /* ignore */ }
+    if (!quiet) emitEvent({ event: 'moveDone', reason: 'stopped' });
+}
+
+function moveDirection(direction, durationMs) {
+    if (!bot || !bot.entity) {
+        emitEvent({ event: 'moveError', reason: 'not_spawned' });
+        return;
+    }
+    stopMovement(true);
+    const states = {
+        forward: ['forward'],
+        back: ['back'],
+        left: ['left'],
+        right: ['right'],
+        left_forward: ['left', 'forward'],
+        right_forward: ['right', 'forward'],
+        left_back: ['left', 'back'],
+        right_back: ['right', 'back']
+    };
+    const keys = states[direction] || states.forward;
+    const ms = Math.max(200, Math.min(10000, Number(durationMs) || 1200));
+    keys.forEach((key) => bot.setControlState(key, true));
+    moveStartedAt = Date.now();
+    emitEvent({ event: 'moveStarted', direction: direction, durationMs: ms });
+    moveTimer = setTimeout(() => {
+        stopMovement(true);
+        emitEvent({ event: 'moveDone', reason: 'duration', direction: direction });
+    }, ms);
+}
+
+function walkTo(x, z) {
+    if (!bot || !bot.entity) {
+        emitEvent({ event: 'moveError', reason: 'not_spawned' });
+        return;
+    }
+    stopMovement(true);
+    const targetX = Number(x);
+    const targetZ = Number(z);
+    if (!Number.isFinite(targetX) || !Number.isFinite(targetZ)) {
+        emitEvent({ event: 'moveError', reason: 'bad_coords' });
+        return;
+    }
+    moveStartedAt = Date.now();
+    emitEvent({ event: 'moveStarted', direction: 'walkTo', x: targetX, z: targetZ });
+    moveInterval = setInterval(() => {
+        try {
+            if (!bot || !bot.entity) { stopMovement(true); return; }
+            const pos = bot.entity.position;
+            const dist = Math.hypot(targetX - pos.x, targetZ - pos.z);
+            if (dist <= 1.2) {
+                stopMovement(true);
+                emitEvent({ event: 'moveDone', reason: 'arrived', x: targetX, z: targetZ });
+                return;
+            }
+            if (Date.now() - moveStartedAt > 30000) {
+                stopMovement(true);
+                emitEvent({ event: 'moveDone', reason: 'timeout', x: targetX, z: targetZ });
+                return;
+            }
+            bot.lookAt(new Vec3(targetX, pos.y, targetZ), true);
+            bot.setControlState('forward', true);
+        } catch (e) {
+            stopMovement(true);
+            emitEvent({ event: 'moveError', reason: String((e && e.message) || e) });
+        }
+    }, 250);
+}
 
 // --- Stdin commands ---
 const rl = readline.createInterface({ input: process.stdin, terminal: false });
@@ -569,6 +654,15 @@ function handleCommand(cmd) {
             } catch (e) {
                 emitEvent({ event: 'players', players: [], reqId: cmd.reqId || 0 });
             }
+            break;
+        case 'move':
+            moveDirection(String(cmd.direction || 'forward'), cmd.durationMs);
+            break;
+        case 'walkTo':
+            walkTo(cmd.x, cmd.z);
+            break;
+        case 'stopMove':
+            stopMovement();
             break;
         case 'ping':
             emitEvent({ event: 'pong' });

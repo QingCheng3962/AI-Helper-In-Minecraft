@@ -36,7 +36,9 @@ CSC = Path(r'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe')
 NODE_EXE = Path(r'C:\Program Files\nodejs\node.exe')
 NPM_CMD = Path(r'C:\Program Files\nodejs\npm.cmd')
 NAPCAT_DIR = ROOT / 'NapCat'
-MOD_VERSION = '0.3.9'
+SNOWLUMA_DIR = Path(r'D:\SnowLuma-v1.14.22-win-x64')
+MOD_VERSION = '0.3.10'
+CLIENT_GAME_VERSION = '1.20-26.3'
 MAGIC = b'AAFMINS1'
 FOOTER = 48
 
@@ -281,6 +283,19 @@ def stage_napcat() -> None:
     copy_tree(NAPCAT_DIR, NAPCAT_PAYLOAD / 'NapCat', skip_names={'node_modules', 'logs', 'cache'})
 
 
+def stage_snowluma() -> None:
+    """把 D 盘 SnowLuma 一起打进主 payload；排除日志/缓存/用户配置。"""
+    src = SNOWLUMA_DIR
+    if not src.is_dir():
+        candidates = sorted(Path('D:/').glob('SnowLuma*'))
+        src = candidates[0] if candidates else src
+    if not src.is_dir():
+        log('! 没有 SnowLuma 目录，跳过')
+        return
+    log('复制 SnowLuma（约 110MB，慢）…')
+    copy_tree(src, PAYLOAD / 'SnowLuma', skip_names={'logs', 'cache', 'data', 'config'})
+    log('SnowLuma 已加入安装包')
+
 def compile_tools() -> Path:
     log('编译启动器 / 安装器（csc）…')
     launcher = PAYLOAD / 'AIHelper.exe'
@@ -306,7 +321,8 @@ def write_extras() -> None:
         '1) 双击 AIHelper.exe（或桌面/开始菜单快捷方式）启动；\r\n'
         '2) 内置 Python 3.9 + Node 运行时，不需要另外安装；\r\n'
         '3) 数据在 data.db / daily.db，配置在 config.json / mcai_chat.json；\r\n'
-        '4) 点歌 Mod 在 Mod 目录里（按游戏版本选对应 jar 放进 mods/）。\r\n',
+        '4) 点歌 Mod 在 Mod 目录里（按游戏版本选对应 jar 放进 mods/）；\r\n'
+        '5) SnowLuma 在 SnowLuma 目录；用户配置/日志/缓存不打包，首次运行自行生成。\r\n',
         encoding='utf-8')
 
 
@@ -351,7 +367,7 @@ def verify(output: Path) -> None:
     checks = ['main.py', 'AIHelper.exe', 'runtime/python/python.exe',
               'runtime/python/Lib/tkinter/__init__.py',
               'runtime/node/node.exe', 'node_modules/mineflayer/package.json',
-              'aafm_py/gui_ctk.py', 'Mod/AI-Helper-In-Minecraft_0.3.9_1.21.11.jar']
+              'aafm_py/gui_ctk.py', 'SnowLuma/index.mjs', 'SnowLuma/node.exe']
     missing = [name for name in checks if not (target / name).exists()]
     if missing:
         raise SystemExit('安装后缺少文件：' + ', '.join(missing))
@@ -387,6 +403,7 @@ def main() -> None:
     stage_app()
     stage_python()
     stage_node()
+    stage_snowluma()
     write_extras()
     if not args.no_napcat:
         stage_napcat()
@@ -397,7 +414,7 @@ def main() -> None:
     if NAPCAT_PAYLOAD.exists() and any(NAPCAT_PAYLOAD.rglob('*')):
         nap_zip = BUILD / 'napcat.zip'
         zip_dir(NAPCAT_PAYLOAD, nap_zip)
-    output = DIST / ('AIHelper-Setup-v%s.exe' % MOD_VERSION)
+    output = DIST / ('AI-Helper-In-Minecraft-%s-Client-%s.exe' % (MOD_VERSION, CLIENT_GAME_VERSION))
     assemble(stub, app_zip, nap_zip, output)
     if args.verify:
         verify(output)

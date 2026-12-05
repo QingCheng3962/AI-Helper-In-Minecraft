@@ -272,6 +272,42 @@ _CHAT_JS = """
     function p(n){return (n<10?'0':'')+n}
     return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
   }
+  function mcEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function mcHtml(text){
+    var colors={'0':'#000000','1':'#0000aa','2':'#00aa00','3':'#00aaaa','4':'#aa0000','5':'#aa00aa','6':'#ffaa00','7':'#aaaaaa','8':'#555555','9':'#5555ff','a':'#55ff55','b':'#55ffff','c':'#ff5555','d':'#ff55ff','e':'#ffff55','f':'#ffffff'};
+    var color='',bold=false,italic=false,under=false,strike=false,out='',buf='';
+    function style(){
+      var s=[];
+      if(color)s.push('color:'+color);
+      if(bold)s.push('font-weight:700');
+      if(italic)s.push('font-style:italic');
+      if(under)s.push('text-decoration:underline');
+      if(strike)s.push('text-decoration:line-through');
+      return s.join(';');
+    }
+    function flush(){
+      if(!buf)return;
+      var st=style();
+      out+=st?'<span style="'+st+'">'+mcEsc(buf)+'</span>':mcEsc(buf);
+      buf='';
+    }
+    var re=/[&\u00a7]([0-9a-fk-or])/gi,m,last=0;
+    while((m=re.exec(text))){
+      buf+=text.slice(last,m.index);
+      flush();
+      var c=m[1].toLowerCase();
+      if(colors[c]){color=colors[c];bold=italic=under=strike=false;}
+      else if(c==='l')bold=true;
+      else if(c==='o')italic=true;
+      else if(c==='n')under=true;
+      else if(c==='m')strike=true;
+      else if(c==='r'){color='';bold=italic=under=strike=false;}
+      last=re.lastIndex;
+    }
+    buf+=text.slice(last);
+    flush();
+    return out;
+  }
   function add(m){
     var el=document.createElement('div');
     el.className='msg kind-'+m.kind;
@@ -279,7 +315,7 @@ _CHAT_JS = """
     el.innerHTML='<div class="meta"><span class="who"></span><span class="time"></span></div><div class="text"></div>';
     el.querySelector('.who').textContent=who||'未知';
     el.querySelector('.time').textContent=fmt(m.t);
-    el.querySelector('.text').textContent=m.text;
+    el.querySelector('.text').innerHTML=mcHtml(m.text);
     list.appendChild(el);
   }
   function isNearBottom(){return window.innerHeight+window.scrollY>=document.body.scrollHeight-90;}
@@ -367,6 +403,60 @@ def _chat_esc(value) -> str:
     return _html.escape(str(value if value is not None else ''), quote=True)
 
 
+_MC_COLORS = {
+    '0': '#000000', '1': '#0000aa', '2': '#00aa00', '3': '#00aaaa',
+    '4': '#aa0000', '5': '#aa00aa', '6': '#ffaa00', '7': '#aaaaaa',
+    '8': '#555555', '9': '#5555ff', 'a': '#55ff55', 'b': '#55ffff',
+    'c': '#ff5555', 'd': '#ff55ff', 'e': '#ffff55', 'f': '#ffffff',
+}
+
+
+def _mc_html(value) -> str:
+    """把 Minecraft &/§ 颜色代码还原成 HTML（先转义，再包 span）。"""
+    import html as _html
+    text = str(value if value is not None else '')
+    parts = re.split(r'([&§][0-9a-fk-orA-FK-OR])', text)
+    out = []
+    color = ''
+    bold = italic = under = strike = False
+    for part in parts:
+        if not part:
+            continue
+        if len(part) == 2 and part[0] in '&§':
+            code = part[1].lower()
+            if code in _MC_COLORS:
+                color = _MC_COLORS[code]
+                bold = italic = under = strike = False
+            elif code == 'l':
+                bold = True
+            elif code == 'o':
+                italic = True
+            elif code == 'n':
+                under = True
+            elif code == 'm':
+                strike = True
+            elif code == 'r':
+                color = ''
+                bold = italic = under = strike = False
+            continue
+        styles = []
+        if color:
+            styles.append('color:' + color)
+        if bold:
+            styles.append('font-weight:700')
+        if italic:
+            styles.append('font-style:italic')
+        if under:
+            styles.append('text-decoration:underline')
+        if strike:
+            styles.append('text-decoration:line-through')
+        if styles:
+            out.append('<span style="%s">%s</span>' % (';'.join(styles), _html.escape(part)))
+        else:
+            out.append(_html.escape(part))
+    return ''.join(out)
+
+
 def _chat_msg_html(m) -> str:
     tag = str(m.get('tag') or '')
     name = str(m.get('player') or '')
@@ -384,7 +474,7 @@ def _chat_msg_html(m) -> str:
         parts.append('<span class="tag">%s</span>' % _chat_esc(tag))
     parts.append('<span class="name">%s</span>' % _chat_esc(name))
     parts.append('<span class="sep">&raquo;</span>')
-    parts.append('<span class="text">%s</span>' % _chat_esc(m.get('text') or ''))
+    parts.append('<span class="text">%s</span>' % _mc_html(m.get('text') or ''))
     parts.append('</div>')
     return ''.join(parts)
 
@@ -462,6 +552,12 @@ def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
                  'near=(window.innerHeight+window.scrollY)>=document.body.scrollHeight-90;});'
                  'function p(n){return (n<10?"0":"")+n}'
                  'function fmt(t){var d=new Date(t*1000);return p(d.getHours())+":"+p(d.getMinutes())+":"+p(d.getSeconds());}'
+                 'function mcEsc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}'
+                 'function mcHtml(text){var colors={"0":"#000000","1":"#0000aa","2":"#00aa00","3":"#00aaaa","4":"#aa0000","5":"#aa00aa","6":"#ffaa00","7":"#aaaaaa","8":"#555555","9":"#5555ff","a":"#55ff55","b":"#55ffff","c":"#ff5555","d":"#ff55ff","e":"#ffff55","f":"#ffffff"};'
+                 'var color="",bold=false,italic=false,under=false,strike=false,out="",buf="";'
+                 'function style(){var s=[];if(color)s.push("color:"+color);if(bold)s.push("font-weight:700");if(italic)s.push("font-style:italic");if(under)s.push("text-decoration:underline");if(strike)s.push("text-decoration:line-through");return s.join(";");}'
+                 'function flush(){if(!buf)return;var st=style();var q=String.fromCharCode(34);out+=st?("<span style="+q+st+q+">"+mcEsc(buf)+"</span>"):mcEsc(buf);buf="";}'
+                 'var re=/[&\\u00a7]([0-9a-fk-or])/gi,m,last=0;while((m=re.exec(text))){buf+=text.slice(last,m.index);flush();var c=m[1].toLowerCase();if(colors[c]){color=colors[c];bold=italic=under=strike=false;}else if(c==="l")bold=true;else if(c==="o")italic=true;else if(c==="n")under=true;else if(c==="m")strike=true;else if(c==="r"){color="";bold=italic=under=strike=false;}last=re.lastIndex;}buf+=text.slice(last);flush();return out;}'
                  'function add(m){var el=document.createElement("div");el.className="msg";'
                  'var h=0,src=String(m.tag||m.player||"");for(var i=0;i<src.length;i++){h=(h*31+src.charCodeAt(i))>>>0;}'
                  'el.style.setProperty("--h",String(h%%360));'
@@ -469,7 +565,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
                  'if(m.tag){var b=document.createElement("span");b.className="tag";b.textContent=m.tag;el.appendChild(b);}'
                  'var c=document.createElement("span");c.className="name";c.textContent=m.player||"";el.appendChild(c);'
                  'var d=document.createElement("span");d.className="sep";d.innerHTML="&raquo;";el.appendChild(d);'
-                 'var e=document.createElement("span");e.className="text";e.textContent=m.text||"";el.appendChild(e);'
+                 'var e=document.createElement("span");e.className="text";e.innerHTML=mcHtml(m.text||"");el.appendChild(e);'
                  'list.appendChild(el);}'
                  'function poll(){if(busy)return;busy=true;'
                  'fetch("/chat/data?date="+encodeURIComponent(window.__CHAT_DATE__)+"&since="+last,{cache:"no-store"})'

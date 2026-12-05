@@ -2,11 +2,11 @@
 
 # AI Helper In Minecraft
 
-**当前版本：v0.3.9**（语义化版本；历史版本编号已统一改写，对照表见[更新日志](#更新日志)）
+**当前版本：v0.3.10**（语义化版本；历史版本编号已统一改写，对照表见[更新日志](#更新日志)）
 
 一个"无客户端"的 Minecraft AI 玩家：不需要打开游戏本体，用 GUI 控制 mineflayer 引擎进入服务器，由大模型驱动它在游戏内与人聊天互动。
 
-- **一键安装包**：下载 `AIHelper-Setup-v*.exe`，选目录安装即可（内置 Python / Node 运行时与全部依赖，无需另装环境）；详见 [[installer/README.md](installer/README.md)]。
+- **一键安装包**：下载 `AI-Helper-In-Minecraft-*-Client-*.exe`，选目录安装即可（内置 Python / Node 运行时与全部依赖，无需另装环境）；详见 [[installer/README.md](installer/README.md)]。
 - 入口为 Python GUI：**新版 CustomTkinter 界面**（设置 / 点歌 / 工具 / 日志 / 关于，`python main.py`）+ 原 tkinter 全功能界面（`python main.py --legacy`，多标签页：设置 / AI 配置 / 玩家配置 / 文档转书 / 点歌 / 杂项 / 玩家资料库 / QQ 转述 / 重连·踢出 / 界面美化 / 日志），后台由 Node.js（mineflayer）负责连接与协议。
 - 支持 **离线 / LittleSkin / 正版(微软账号)** 三种登录方式。
 - 登录失效时自动重新登录（LittleSkin 自动打开浏览器 OAuth，完成后自动重连）。
@@ -48,8 +48,17 @@
 
 ## 更新日志
 
-> 版本号统一为语义化写法（`MAJOR.MINOR.PATCH`）。**README 只保留 v0.3.9 / v0.3.8 / v0.3.7 三个版本**，
+> 版本号统一为语义化写法（`MAJOR.MINOR.PATCH`）。**README 只保留 v0.3.10 / v0.3.9 / v0.3.8 三个版本**，
 > **更早的历史（v0.3.5 及更早）见 [更新日志.md](更新日志.md)**。
+
+### v0.3.10
+
+- **聊天记录关键词 + 原版颜色**：新增 `chatlog.keywords` / `chatlog.keywordOnly`；可选只记录含关键词的玩家/服务器消息；聊天按 `&0~&f`、`&l`、`&o` 等原版颜色代码保存，网页 `/chat` 还原游戏内颜色。
+- **Bot 移动**：聊天发 `[Bot]向前/向后/向左/向右/左后/右后/左前/右前`（可加 `2秒`）或 `[Bot]走到 x,z`，由 mineflayer 执行方向移动 / 简单直线步行；支持 `[Bot]停止`。
+- **群发命令**：GUI「杂项」页由群发私聊改为命令模板，支持 `{player}` 占位符；含占位符时对在线玩家逐个执行，不含时只执行一次。
+- **QQ 转发开关**：新增 `qq.forwardRequireToolTrigger`；开启后群消息必须包含 `qq.toolTrigger`（默认 `[AI工具]`）才转发到 MC，关闭则直接转发；网站 API 记录不受影响。
+- **签到吉凶日历**：新增 11 档运势（大吉/中吉/小吉/小小吉/大忌/中忌/小忌/小小忌/平/中平/小平）；`fortuneTitle`、`fortuneYiPrefix`、`fortuneJiPrefix` 和宜/忌词库可配置；签到成功后附带今日运势，`[提示词]今日运势` 可单独查询。
+- **产物命名 / 同步发版**：客户端 `AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>`，服务端 `...-Server-<GameVersion>`；Thinker（CustomThinker.exe）与服务端插件必须同版本共同更新。
 
 ### v0.3.9
 

@@ -267,8 +267,12 @@ class CtkApp:
         chatlog = self._section(tab, '聊天记录网页（/chat）：所有玩家发言 + 服务器公告')
         self.var_chatlog_enabled = ctk.BooleanVar(value=True)
         self.var_chatlog_base = ctk.StringVar(value='')
+        self.var_chatlog_keywords = ctk.StringVar(value='')
+        self.var_chatlog_only = ctk.BooleanVar(value=True)
         self._check(chatlog, '启用聊天记录（按天写入 chat/data/，网页实时查看）', self.var_chatlog_enabled)
         self._field(chatlog, '公网地址（空=本机）', self.var_chatlog_base, 360)
+        self._field(chatlog, '记录关键词（逗号分隔）', self.var_chatlog_keywords, 360)
+        self._check(chatlog, '仅记录包含关键词的聊天（不开=全部记录）', self.var_chatlog_only)
         chatlog_bar = ctk.CTkFrame(chatlog)
         chatlog_bar.pack(fill='x', padx=12, pady=4)
         ctk.CTkButton(chatlog_bar, text='保存聊天记录设置', width=150,
@@ -334,9 +338,9 @@ class CtkApp:
         mass.pack(fill='x', padx=8, pady=(4, 6))
         self.var_mass = ctk.StringVar(value='')
         ctk.CTkEntry(mass, textvariable=self.var_mass,
-                     placeholder_text='群发私聊内容（逐个 /msg 在线玩家）').pack(
+                     placeholder_text='群发命令（{player} 会替换成玩家名）').pack(
             side='left', fill='x', expand=True, padx=(6, 8), pady=6)
-        ctk.CTkButton(mass, text='群发', width=84, command=self._on_mass).pack(
+        ctk.CTkButton(mass, text='群发命令', width=96, command=self._on_mass).pack(
             side='left', padx=(0, 6), pady=6)
 
         # ---- 杂项：视频推荐 / 幸运值 / 签到 / 小票机 ----
@@ -346,6 +350,10 @@ class CtkApp:
         self.var_misc_video_cooldown = ctk.StringVar(value='30')
         self.var_misc_luck_enabled = ctk.BooleanVar(value=True)
         self.var_misc_checkin_enabled = ctk.BooleanVar(value=True)
+        self.var_fortune_enabled = ctk.BooleanVar(value=True)
+        self.var_fortune_title = ctk.StringVar(value='【今日运势】{player}：{level}')
+        self.var_fortune_yi = ctk.StringVar(value='宜-')
+        self.var_fortune_ji = ctk.StringVar(value='忌-')
         self.var_mass_gap = ctk.StringVar(value='0.5')
         self.var_receipt_enabled = ctk.BooleanVar(value=False)
         self.var_receipt_printer = ctk.StringVar(value='')
@@ -366,6 +374,10 @@ class CtkApp:
         self._field(misc, '推荐冷却 (秒)', self.var_misc_video_cooldown, 90)
         self._check(misc, '启用今日幸运值', self.var_misc_luck_enabled)
         self._check(misc, '启用每日签到', self.var_misc_checkin_enabled)
+        self._check(misc, '签到附带今日运势', self.var_fortune_enabled)
+        self._field(misc, '运势开头语', self.var_fortune_title, 380)
+        self._field(misc, '宜开头语', self.var_fortune_yi, 90)
+        self._field(misc, '忌开头语', self.var_fortune_ji, 90)
         self._field(misc, '群发间隔 (秒)', self.var_mass_gap, 90)
         ctk.CTkLabel(misc, text='— Minecraft 聊天小票机（ESC/POS）—',
                      text_color='#90a4ae').pack(anchor='w', padx=16, pady=(8, 0))
@@ -402,6 +414,9 @@ class CtkApp:
         cl = cfg.chatlog
         cl.enabled = bool(self.var_chatlog_enabled.get())
         cl.publicBase = (self.var_chatlog_base.get() or '').strip()
+        cl.keywords = [x.strip() for x in re.split(r'[,，\s]+',
+                                                   self.var_chatlog_keywords.get() or '') if x.strip()]
+        cl.keywordOnly = bool(self.var_chatlog_only.get())
         cl.validate()
         cfg.save()
         self._refresh_chatlog_info()
@@ -915,6 +930,7 @@ class CtkApp:
         self.var_qq_token = ctk.StringVar(value='')
         self.var_qq_groups = ctk.StringVar(value='')
         self.var_qq_to_mc = ctk.BooleanVar(value=True)
+        self.var_qq_require_tool = ctk.BooleanVar(value=False)
         self.var_mc_to_qq = ctk.BooleanVar(value=False)
         self.var_mc_trigger = ctk.StringVar(value='[sentQ]')
 
@@ -947,6 +963,8 @@ class CtkApp:
         self._field(relay, '群号(逗号分隔)', self.var_qq_groups, 300)
         self.var_qq_tool_trigger = ctk.StringVar(value='[AI工具]')
         self._field(relay, '群内工具触发词', self.var_qq_tool_trigger, 200)
+        self._check(relay, '仅转发带群内工具提示词的群消息（不开=全部直接转发）',
+                    self.var_qq_require_tool)
         self._check(relay, 'MC → QQ（公屏以触发词开头时转发到群）', self.var_mc_to_qq)
         self._field(relay, 'MC 触发词', self.var_mc_trigger, 160)
         ctk.CTkButton(tab, text='保存 QQ 设置', width=130,
@@ -963,6 +981,7 @@ class CtkApp:
         self.var_qq_groups.set(','.join(cfg.groups or []))
         self.var_qq_tool_trigger.set(getattr(cfg, 'toolTrigger', '[AI工具]') or '[AI工具]')
         self.var_qq_to_mc.set(bool(cfg.qqToMcEnabled))
+        self.var_qq_require_tool.set(bool(getattr(cfg, 'forwardRequireToolTrigger', False)))
         self.var_mc_to_qq.set(bool(cfg.mcToQqEnabled))
         self.var_mc_trigger.set(cfg.mcTrigger or '[sentQ]')
         self.var_qq_framework.set(cfg.framework or 'snowluma')
@@ -1239,6 +1258,8 @@ class CtkApp:
         cl_cfg = cfg.chatlog
         self.var_chatlog_enabled.set(bool(cl_cfg.enabled))
         self.var_chatlog_base.set(cl_cfg.publicBase or '')
+        self.var_chatlog_keywords.set('，'.join(getattr(cl_cfg, 'keywords', []) or []))
+        self.var_chatlog_only.set(bool(getattr(cl_cfg, 'keywordOnly', True)))
         self._refresh_chatlog_info()
         # --- 杂项 / 外观 ---
         misc = cfg.misc
@@ -1251,6 +1272,10 @@ class CtkApp:
         self.var_misc_video_cooldown.set(str(misc.videoCooldownSeconds))
         self.var_misc_luck_enabled.set(bool(misc.luckEnabled))
         self.var_misc_checkin_enabled.set(bool(misc.checkinEnabled))
+        self.var_fortune_enabled.set(bool(getattr(misc, 'fortuneEnabled', True)))
+        self.var_fortune_title.set(getattr(misc, 'fortuneTitle', '【今日运势】{player}：{level}'))
+        self.var_fortune_yi.set(getattr(misc, 'fortuneYiPrefix', '宜-'))
+        self.var_fortune_ji.set(getattr(misc, 'fortuneJiPrefix', '忌-'))
         self.var_mass_gap.set(str(misc.massGapSeconds))
         self.var_receipt_enabled.set(bool(misc.mcChatPrintEnabled))
         self.var_receipt_printer.set(misc.mcChatPrinterName or '')
@@ -1325,6 +1350,7 @@ class CtkApp:
         qq.groups = [g.strip() for g in re.split(r'[,，\s]+',
                                                 self.var_qq_groups.get() or '') if g.strip()]
         qq.qqToMcEnabled = bool(self.var_qq_to_mc.get())
+        qq.forwardRequireToolTrigger = bool(self.var_qq_require_tool.get())
         qq.mcToQqEnabled = bool(self.var_mc_to_qq.get())
         qq.mcTrigger = (self.var_mc_trigger.get() or '[sentQ]').strip() or '[sentQ]'
         # --- 重连 ---
@@ -1352,6 +1378,10 @@ class CtkApp:
         misc.videoCooldownSeconds = max(0, self._as_int(self.var_misc_video_cooldown, 30))
         misc.luckEnabled = bool(self.var_misc_luck_enabled.get())
         misc.checkinEnabled = bool(self.var_misc_checkin_enabled.get())
+        misc.fortuneEnabled = bool(self.var_fortune_enabled.get())
+        misc.fortuneTitle = (self.var_fortune_title.get() or '').strip() or '【今日运势】{player}：{level}'
+        misc.fortuneYiPrefix = (self.var_fortune_yi.get() or '').strip() or '宜-'
+        misc.fortuneJiPrefix = (self.var_fortune_ji.get() or '').strip() or '忌-'
         misc.massGapSeconds = max(0.0, self._as_float(self.var_mass_gap, 0.5))
         misc.mcChatPrintEnabled = bool(self.var_receipt_enabled.get())
         misc.mcChatPrinterName = (self.var_receipt_printer.get() or '').strip()

@@ -1,6 +1,38 @@
 # AGENTS.md — 给自动化助手 / 协作者的规则
+## 〇、客户端 / 服务端同步更新（硬性）
+
+- **客户端（Thinker / CustomThinker.exe）和服务端插件必须共同更新、共同发版。**
+  - 客户端可执行文件：`Thinker`（即 `CustomThinker.exe`）
+  - 服务端：Paper 插件 `AIHelperPaper`
+  - 发版时两端使用同一个 `<Version>`，当前为 `v0.3.10`
+  - 不允许只改一端就发版；变更说明要同时写客户端与服务端影响
+- 产物命名：
+  - 客户端 / Mod：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>`
+  - 服务端：`AI-Helper-In-Minecraft-<Version>-Server-<GameVersion>`
+- 版本号、README、更新日志、安装器、服务端 `pom.xml` / `plugin.yml` 必须同步。
+- 服务端插件源码在个人博客工作区的 `pl/`，构建产物不进 Git，发布走 Release。
+
+
 
 > 这个文件是**硬性约束**，做任何改动前先读一遍。人类贡献者也可以参考。
+
+## 多端同步（硬性）
+
+- Thinker、CustomThinker.exe、jar 三端功能同步：
+  - Thinker 有的，CustomThinker.exe 必须有；
+  - jar 有的，GUI 必须有；
+  - 仅 jar 物理无法实现的功能除外。
+- 禁止单端偷偷上线功能；做不到同步就先别做。
+
+## 不确定就问
+
+- 需求、代码、版本、路径、行为看不懂时，先问用户，禁止自行猜测推进。
+- 不确定的实现方案先说明取舍，让用户确认后再改。
+
+## 安装包内置 SnowLuma
+
+- 安装包同时内置 `D:\SnowLuma-v1.14.22-win-x64` 的 SnowLuma 到 `SnowLuma/`。
+- 不打包 SnowLuma 的 config / logs / data / cache，避免携带账号和用户数据。
 
 ## 一、Git 工作流（最重要）
 
@@ -43,8 +75,8 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 
 - Python 改动至少过一遍 `python -m py_compile aafm_py/*.py`。
 - **只改 `aafm_py/` 的 bug 修复不需要重打 jar**；改了 `mc-song-mod/src/**` 或 `fabric.mod.json` 才需要。
-- jar 名格式：`Song_<项目版本>_<游戏版本>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
-- **版本号用语义化（SemVer）**：项目当前 `v0.3.9`、Mod 当前 `0.1.0`（都在 `README*.md` / `mc-song-mod/gradle.properties` / `package.json` 里改）；**README 只写最新版本，历史版本写 `更新日志.md`**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- jar 名格式：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
+- **版本号用语义化（SemVer）**：项目当前 `v0.3.10`、Mod 当前 `0.3.10`（都在 `README*.md` / `mc-song-mod/gradle.properties` / `package.json` 里改）；**README 只写最新版本，历史版本写 `更新日志.md`**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
 
 ## 四、几个人肉踩过的坑（别重犯）
 
@@ -65,7 +97,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - 视频推荐默认**发公屏**、来源**番剧追番榜**、**全服共用** 30 秒冷却；冷却过后再点要**换一批新的**（先避开刚推过的 id）。文案都在「杂项」页。
 - 视频来源**五选一**（`config.misc.videoSource`：`anime` / `home` / `hot` / `rank` / `fav`），GUI 的 `_VIDEO_SOURCE_KEYS/_LABELS` 顺序必须和 `config.VIDEO_SOURCES` 一致。选 `fav` 时靠 `misc.biliCookie`（整条 Cookie 或只填 `SESSDATA` 值都行，`bilibili.cookie_header` 会归一化）+ `misc.biliFavMediaId`，`tick`/推荐线程里**不要**偷偷换成别的来源（用户要求只能二选一）。
 - `bilibili.py` 用一个**共享 httpx.Client**（保留 cookie）：首页推荐必须先 `_warm()` 访问一次 `https://www.bilibili.com/` 拿 `buvid3`，否则直接干调会 `-412 request was banned`；该接口 `ps` 只能 12（`ps=30` 会 `-400 请求错误`），一次返回 30 条。收藏夹用 `x/v3/fav/resource/list`（`order=mtime`）**随机翻页** 2 页凑池子，失效条目（`attr` 位 / 标题含「已失效」）要跳过。
-- 群发私聊（GUI「杂项」页）逐个 `/msg`，每个玩家之间有间隔（默认 0.5 秒），别调太小（会被当刷屏踢）；自触发防线照旧要记 `_remember_sent`。
+- 群发命令（GUI「杂项」页）：输入命令模板，对在线玩家执行；含 `{player}` 时逐个替换，不含时只执行一次；每个玩家之间有间隔（默认 0.5 秒）；自触发防线照旧要记 `_remember_sent`。
 - 「每日数据」一律走 `aafm_py/dailydb.py`（SQLite `daily.db`）：当天幸运值**第一次查询时随机定下来就落库**（别再用「日期+名字」现算，重启会变），签到记录也在这里。跨天由 `ensure_day()` 做「备份 → 删除 → 重建」，旧库进 `db_backup/db_backup_<时间>.db`，`player_stats`（连签/累计）要带到新库，不然连签会断。`tick` 里每秒调一次 `_maybe_daily_rotate()`。
 - 每日签到（`[提示词]签到`）默认：金币在 `[最少, 最多]` 随机 + 连签加成，物品默认不给；发奖励靠配置里那**两行命令**（`{player} {value} {item} {count}`），命令不写 `/` 会自动补，长度按整条命令算（≤250）。
 - 「今日幸运值 / 视频推荐 / 签到 / 帮助 / 好感度」都认**提示词**（`ai_config.triggerRegex`），不是 `[点歌]`。
@@ -88,3 +120,25 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - 设置/凭据（`config.json` / `mcai_chat.json` / `auth_profile.json`）保持 JSON：要人手改、好备份，**不要**塞进数据库。
 - 安装包构建：`python installer/build_installer.py [--no-napcat] [--verify]`；改了打包逻辑后至少跑一次 `--verify`（会静默安装到临时目录并导入全部模块自检）。
   安装包产物在 `dist/installer/`，**不进仓库**，发布走 Release。
+
+
+## 八、v0.3.10 功能契约（本次新增）
+
+- **聊天记录**
+  - `chatlog.keywords`：记录关键词；`chatlog.keywordOnly` 开=只记录含关键词的聊天
+  - 颜色代码统一按原版逻辑保存为 `&0~&f` / `&l` / `&o` / `&n` / `&m` / `&r`
+  - 网页 `/chat` 必须把 `&`/`§` 颜色还原成游戏内颜色；服务端消息也走同一规则
+- **Bot 移动**
+  - 聊天发 `[Bot]向前/向后/向左/向右/左后/右后/左前/右前`（可带 `2秒`）
+  - 或 `[Bot]走到 x,z`，由 mineflayer 执行方向控制 / 简单直线步行
+  - 移动状态要有超时和停止命令，不能无限走
+- **QQ 转发**
+  - `qq.forwardRequireToolTrigger` 开关：
+    - 开：群消息必须包含 `qq.toolTrigger`（默认 `[AI工具]`）才转发到 MC
+    - 关：所有群消息直接转发
+  - 网站 API 记录不受这个开关影响
+- **签到运势**
+  - 11 档：大吉/中吉/小吉/小小吉/大忌/中忌/小忌/小小忌/平/中平/小平
+  - `misc.fortuneTitle` / `fortuneYiPrefix` / `fortuneJiPrefix` 三个开头语可配置
+  - `fortuneLevelTexts`、`fortuneLevelWeights`、`fortuneYiPool`、`fortuneJiPool` 可配置
+  - 运势按日期+玩家固定；签到成功后附带一条运势；`[提示词]今日运势` 可单独查

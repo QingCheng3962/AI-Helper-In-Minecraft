@@ -931,6 +931,15 @@ class AiPlayerGUI:
         self.var_chatlog_base = tk.StringVar(value='')
         ttk.Label(cl_row, text='公网地址').pack(side='left', padx=(10, 2))
         ttk.Entry(cl_row, textvariable=self.var_chatlog_base, width=36).pack(side='left')
+        cl_kw = ttk.Frame(chatlog)
+        cl_kw.pack(fill='x', pady=(4, 0))
+        ttk.Label(cl_kw, text='记录关键词（逗号分隔）').pack(side='left', padx=4)
+        self.var_chatlog_keywords = tk.StringVar(value='')
+        ttk.Entry(cl_kw, textvariable=self.var_chatlog_keywords).pack(
+            side='left', fill='x', expand=True, padx=4)
+        self.var_chatlog_only = tk.BooleanVar(value=True)
+        ttk.Checkbutton(cl_kw, text='仅记录含关键词的聊天',
+                        variable=self.var_chatlog_only).pack(side='left', padx=4)
         cl_bar = ttk.Frame(chatlog)
         cl_bar.pack(fill='x', pady=(6, 0))
         ttk.Button(cl_bar, text='保存聊天记录设置', command=self._on_save_chatlog).pack(
@@ -1106,11 +1115,28 @@ class AiPlayerGUI:
                     hint='没开签到时回复的话，可用 {player}')
         ttk.Label(ck, text='连签天数 / 累计次数存在 daily.db，重启程序不会丢；跨天自动备份到 db_backup/ 后重置当天记录',
                   foreground='#888888').grid(row=12, column=1, columnspan=4, sticky='w', padx=4, pady=(4, 0))
+        self.var_fortune_enabled = tk.BooleanVar(value=True)
+        ttk.Checkbutton(ck, text='签到附带今日运势（11 档吉凶）',
+                        variable=self.var_fortune_enabled).grid(
+            row=13, column=0, columnspan=4, sticky='w', padx=4, pady=(8, 2))
+        self.var_fortune_title = tk.StringVar(value='【今日运势】{player}：{level}')
+        self._entry(ck, 14, '运势开头语', self.var_fortune_title,
+                    hint='可用 {player}、{level}、{date}、{good}、{bad}')
+        self.var_fortune_yi = tk.StringVar(value='宜-')
+        self.var_fortune_ji = tk.StringVar(value='忌-')
+        ttk.Label(ck, text='宜开头语').grid(row=15, column=0, sticky='w', padx=4, pady=3)
+        ttk.Entry(ck, textvariable=self.var_fortune_yi, width=12).grid(
+            row=15, column=1, sticky='w', padx=4)
+        ttk.Label(ck, text='忌开头语').grid(row=15, column=2, sticky='e', padx=(12, 4))
+        ttk.Entry(ck, textvariable=self.var_fortune_ji, width=12).grid(
+            row=15, column=3, sticky='w', padx=4)
+        ttk.Label(ck, text='宜/忌词库和 11 档文案可在 config.json 的 misc.fortune* 里改',
+                  foreground='#888888').grid(row=16, column=1, columnspan=4, sticky='w', padx=4)
         ck.columnconfigure(1, weight=1)
 
         # ---------------- 群发私聊 ----------------
         mass = ttk.LabelFrame(
-            sc.inner, text='群发私聊（把一句话用 /msg 发给所有在线玩家）', padding=8)
+            sc.inner, text='群发命令（对在线玩家执行命令模板，{player} 会替换）', padding=8)
         mass.pack(fill='x', pady=(8, 0))
         self.var_misc_mass_text = tk.StringVar()
         self.var_misc_mass_skipself = tk.BooleanVar(value=True)
@@ -1119,7 +1145,7 @@ class AiPlayerGUI:
         mass_entry = ttk.Entry(row, textvariable=self.var_misc_mass_text)
         mass_entry.pack(side='left', fill='x', expand=True, padx=(4, 6))
         mass_entry.bind('<Return>', lambda _e: self._on_mass_send())
-        ttk.Button(row, text='发送给所有玩家', command=self._on_mass_send).pack(side='left')
+        ttk.Button(row, text='执行群发命令', command=self._on_mass_send).pack(side='left')
         row2 = ttk.Frame(mass)
         row2.pack(fill='x', pady=(0, 2))
         ttk.Label(row2, text='每个玩家之间的间隔（秒）').pack(side='left', padx=4)
@@ -1288,7 +1314,7 @@ class AiPlayerGUI:
         threading.Thread(target=work, daemon=True).start()
 
     def _on_mass_send(self) -> None:
-        """群发按钮：把输入框里的内容 /msg 给所有在线玩家。"""
+        """群发按钮：把输入框里的命令模板执行到在线玩家。"""
         text = (self.var_misc_mass_text.get() or '').strip()
         if not text:
             messagebox.showinfo('aafm AI 玩家', '先写点要发的内容吧。')
@@ -1305,7 +1331,7 @@ class AiPlayerGUI:
         if n == 0:
             self._append_log('群发没发出去（机器人没连上，或上一次还在发）。', 'warn')
         else:
-            self._append_log(f'已开始群发：{text}（间隔 {gap:g} 秒）', 'info')
+            self._append_log(f'已开始群发命令：{text}（间隔 {gap:g} 秒）', 'info')
 
     def _apply_netease_cookie(self, cookie):
         """把扫码拿到的 Cookie 填进输入框并立即保存到 config.json。"""
@@ -1435,6 +1461,9 @@ class AiPlayerGUI:
         cl = cfg.chatlog
         cl.enabled = bool(self.var_chatlog_enabled.get())
         cl.publicBase = (self.var_chatlog_base.get() or '').strip()
+        cl.keywords = [x.strip() for x in re.split(r'[,，\s]+',
+                                                   self.var_chatlog_keywords.get() or '') if x.strip()]
+        cl.keywordOnly = bool(self.var_chatlog_only.get())
         cl.validate()
         if not cfg.save():
             self._append_log('聊天记录设置保存失败（磁盘/权限？）。', 'error')
@@ -2042,6 +2071,7 @@ class AiPlayerGUI:
         self.var_qq_format = tk.StringVar()
         self.var_qq_tool_trigger = tk.StringVar()
         self.var_qq_to_mc = tk.BooleanVar(value=True)
+        self.var_qq_require_tool = tk.BooleanVar(value=False)
         r = ttk.Frame(q2m)
         r.pack(fill='x', pady=2)
         ttk.Checkbutton(r, text='启用 QQ → MC（关闭只停止发到游戏，不断开 QQ、不影响 MC → QQ）',
@@ -2070,6 +2100,10 @@ class AiPlayerGUI:
         ttk.Label(r_tool, text='例：[AI工具]在线玩家 / [AI工具]视频 / [AI工具]音乐 歌名；'
                                '与 AI 对话的提示词分开，避免冲突。',
                   foreground='#888888').pack(side='left')
+        r_req = ttk.Frame(q2m)
+        r_req.pack(fill='x', pady=(4, 0))
+        ttk.Checkbutton(r_req, text='仅转发带群内工具提示词的群消息（不勾=全部直接转发）',
+                        variable=self.var_qq_require_tool).pack(side='left')
 
         m2q = ttk.LabelFrame(relay, text='MC → QQ：公屏消息以触发词开头即发送到群', padding=6)
         m2q.pack(fill='x', pady=(8, 0))
@@ -2635,6 +2669,7 @@ class AiPlayerGUI:
 
         self.var_qq_enabled.set(cfg.qq.enabled)
         self.var_qq_to_mc.set(bool(cfg.qq.qqToMcEnabled))
+        self.var_qq_require_tool.set(bool(getattr(cfg.qq, 'forwardRequireToolTrigger', False)))
         self.var_qq_groups.set(', '.join(cfg.qq.groups or []))
         self.var_qq_format.set(cfg.qq.format or '')
         self.var_qq_tool_trigger.set(getattr(cfg.qq, 'toolTrigger', '[AI工具]') or '[AI工具]')
@@ -2725,6 +2760,8 @@ class AiPlayerGUI:
         cl_cfg = cfg.chatlog
         self.var_chatlog_enabled.set(bool(cl_cfg.enabled))
         self.var_chatlog_base.set(cl_cfg.publicBase or '')
+        self.var_chatlog_keywords.set('，'.join(getattr(cl_cfg, 'keywords', []) or []))
+        self.var_chatlog_only.set(bool(getattr(cl_cfg, 'keywordOnly', True)))
         self._refresh_chatlog_info()
         self.var_qa_correct.set(qa_cfg.correctMessage)
         self.var_qa_timeoutmsg.set(qa_cfg.timeoutMessage)
@@ -2778,6 +2815,10 @@ class AiPlayerGUI:
             self.var_misc_luck_max.set(str(misc.luckMax))
             self.var_misc_luck_text.set(misc.luckText)
             self.var_misc_checkin_enabled.set(bool(misc.checkinEnabled))
+            self.var_fortune_enabled.set(bool(getattr(misc, 'fortuneEnabled', True)))
+            self.var_fortune_title.set(getattr(misc, 'fortuneTitle', '【今日运势】{player}：{level}'))
+            self.var_fortune_yi.set(getattr(misc, 'fortuneYiPrefix', '宜-'))
+            self.var_fortune_ji.set(getattr(misc, 'fortuneJiPrefix', '忌-'))
             self.var_misc_checkin_money_min.set(str(misc.checkinMoneyMin))
             self.var_misc_checkin_money_max.set(str(misc.checkinMoneyMax))
             self.var_misc_checkin_streak_bonus.set(str(misc.checkinStreakBonus))
@@ -3014,6 +3055,7 @@ class AiPlayerGUI:
         qq = cfg.qq
         qq.enabled = self.var_qq_enabled.get()
         qq.qqToMcEnabled = self.var_qq_to_mc.get()
+        qq.forwardRequireToolTrigger = bool(self.var_qq_require_tool.get())
         qq.framework = ('napcat' if str(self.var_qq_framework.get()).strip().lower().startswith('nap')
                         else 'snowluma')
         # Save the endpoint fields into the framework currently shown in the UI.
@@ -3122,6 +3164,10 @@ class AiPlayerGUI:
         misc.luckMax = self._parse_int(self.var_misc_luck_max.get(), 100)
         misc.luckText = self.var_misc_luck_text.get().strip()
         misc.checkinEnabled = bool(self.var_misc_checkin_enabled.get())
+        misc.fortuneEnabled = bool(self.var_fortune_enabled.get())
+        misc.fortuneTitle = (self.var_fortune_title.get() or '').strip() or '【今日运势】{player}：{level}'
+        misc.fortuneYiPrefix = (self.var_fortune_yi.get() or '').strip() or '宜-'
+        misc.fortuneJiPrefix = (self.var_fortune_ji.get() or '').strip() or '忌-'
         misc.checkinMoneyMin = self._parse_int(self.var_misc_checkin_money_min.get(), 100)
         misc.checkinMoneyMax = self._parse_int(self.var_misc_checkin_money_max.get(), 300)
         misc.checkinStreakBonus = self._parse_int(self.var_misc_checkin_streak_bonus.get(), 0)
