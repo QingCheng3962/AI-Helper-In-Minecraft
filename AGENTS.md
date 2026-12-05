@@ -4,7 +4,7 @@
 - **客户端（Thinker / CustomThinker.exe）和服务端插件必须共同更新、共同发版。**
   - 客户端可执行文件：`Thinker`（即 `CustomThinker.exe`）
   - 服务端：Paper 插件 `AIHelperPaper`
-  - 发版时两端使用同一个 `<Version>`，当前为 `v0.3.10`
+  - 发版时两端使用同一个 `<Version>`，当前为 `v0.3.10-fixed`
   - 不允许只改一端就发版；变更说明要同时写客户端与服务端影响
 - 产物命名：
   - 客户端 / Mod：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>`
@@ -76,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - Python 改动至少过一遍 `python -m py_compile aafm_py/*.py`。
 - **只改 `aafm_py/` 的 bug 修复不需要重打 jar**；改了 `mc-song-mod/src/**` 或 `fabric.mod.json` 才需要。
 - jar 名格式：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
-- **版本号用语义化（SemVer）**：项目当前 `v0.3.10`、Mod 当前 `0.3.10`（都在 `README*.md` / `mc-song-mod/gradle.properties` / `package.json` 里改）；**README 只写最新版本，历史版本写 `更新日志.md`**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- **版本号用语义化（SemVer）**：项目当前 `v0.3.10-fixed`、Mod 当前 `0.3.10-fixed`（都在 `README*.md` / `mc-song-mod/gradle.properties` / `package.json` 里改）；**README 只写最新版本，历史版本写 `更新日志.md`**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
 
 ## 四、几个人肉踩过的坑（别重犯）
 

@@ -2264,6 +2264,29 @@ class Controller:
                 return tok
         return tokens[0] if tokens else '[AI]'
 
+    def _maybe_bot_literal(self, player: str, content: str, raw: str = '') -> bool:
+        """[Bot]Help / [Bot]运势 / [Bot]签到 等固定菜单命令。"""
+        text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
+        m = re.match(r'^\s*\[Bot\]\s*(.+)$', text, re.I)
+        if not m:
+            return False
+        cmd = m.group(1).strip().lower()
+        if cmd in ('help', '帮助', '菜单', '用法', '?', '？', '功能'):
+            self._send_bot_help(player)
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[帮助] {player} 打开了 [Bot]Help 菜单（已私聊）'})
+            return True
+        if cmd in ('运势', '今日运势', '今日吉凶', '吉凶', 'fortune'):
+            self._reply_fortune(player)
+            return True
+        if cmd in ('签到', '打卡', 'checkin', 'check-in', '每日签到'):
+            self._do_checkin(player)
+            return True
+        if cmd in ('聊天记录', '聊天记录网页', '记录', 'chat'):
+            self._quiz_private(player, '聊天记录网页：' + self.chat_page_url())
+            return True
+        return False
+
     def _maybe_bot_movement(self, player: str, content: str, raw: str = '') -> bool:
         """[Bot]向前/后/左/右/左后... 或 [Bot]走到 x,z → 交给 mineflayer 行走。"""
         text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
@@ -2611,10 +2634,6 @@ class Controller:
                     .replace('{streak}', str(info.get('streak') or 0))
                     .replace('{total}', str(info.get('total') or 0)))
             self.send_chat(text + (' ' + status if rewards else ''))
-            if cfg.fortuneEnabled:
-                fortune = self._fortune_text(player)
-                if fortune:
-                    self.send_chat(fortune)
             return
         money, item, count = meta['money'], meta['item'], meta['count']
         items_txt = f'{item} x{count}' if item else ''
@@ -2789,19 +2808,41 @@ class Controller:
         else:
             checkin_line = '· 每日签到：暂时关闭中'
         lines = [
-            f'你好 {name}！我是服里的 AI 搭子，可以聊天、点歌、查好感度。',
-            f'· 找我聊天：想说的话前面带上提示词（{trigger_hint}）',
-            '· 点歌：【点歌】歌名 —— 机器人私聊把播放数据发给你（谁点谁听，不吵别人）',
-            f'· 停止：【点歌】{stop}；点歌台：【点歌】台（装了 Mod 按 K 也能开）',
-            f'· 好感度：{t}好感度 看自己的；{t}好感度 玩家名 看别人的',
-            f'· 视频推荐 / 今日幸运值 / 今日运势：{t}视频推荐（{misc.source_name()}前 {vcount} 条，'
-            f'全服 {vcool} 秒冷却）、{t}今日幸运值、{t}今日运势',
+            f'你好 {name}！我是服里的 AI 搭子。下面是当前完整用法：',
+            '',
+            '【聊天 / 菜单】',
+            f'· 聊天：消息前带提示词 {trigger_hint}',
+            '· 菜单：[Bot]Help（本菜单）',
+            '· 运势：[Bot]运势；签到：[Bot]签到',
+            '',
+            '【点歌】',
+            '· 【点歌】歌名 —— 私聊发播放数据，谁点谁听',
+            f'· 【点歌】{stop} 停止；【点歌】台 打开点歌台；【点歌】一起听 看谁在听',
+            '· 也可直接发网易云链接或歌曲 id',
+            '',
+            '【玩家功能】',
+            f'· 好感度：{t}好感度 或 {t}好感度 玩家名',
+            f'· 视频推荐：{t}视频推荐（{misc.source_name()}前 {vcount} 条，全服 {vcool} 秒冷却）',
+            f'· 今日幸运值：{t}今日幸运值',
             checkin_line,
-            '· 移动：发 [Bot]向前 / 向后 / 左后 / 右前（可加 2秒），或 [Bot]走到 100,200',
-            '· 其它：/tpa 玩家、/home、/sethome、/sit、/lay、/spin 直接跟我说就行',
-            '· 完整说明见 HELP.md（或问服主）',
+            '· 运势：签到成功后只显示一次，之后发 [Bot]运势 查询',
+            '',
+            '【Bot 移动】',
+            '· [Bot]向前 / 向后 / 向左 / 向右',
+            '· [Bot]左前 / 右前 / 左后 / 右后（可加 2秒）',
+            '· [Bot]走到 100,200；[Bot]停止',
+            '',
+            '【聊天记录 / QQ】',
+            '· [Bot]聊天记录 —— 私聊发 /chat 网页',
+            '· QQ 群工具：群内工具提示词 + 在线玩家 / 视频 / 音乐 歌名',
+            '',
+            '【其它】',
+            '· /tpa 玩家、/home、/sethome、/sit、/lay、/spin',
+            '· 完整说明见 HELP.md；管理端群发命令在「杂项」页',
         ]
         for line in lines:
+            if not line:
+                continue
             try:
                 if not self._engine.say(f'/msg {name} {line}'):
                     break
@@ -4408,6 +4449,8 @@ class Controller:
             if not private and self._check_reconnect_triggers(raw or content):
                 return
             if not private and self._maybe_relay_mc_to_qq(player, content):
+                return
+            if self._maybe_bot_literal(player, content, raw):
                 return
             if self._maybe_bot_movement(player, content, raw):
                 return
