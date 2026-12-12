@@ -629,8 +629,6 @@ class AiPlayer:
             return
         if self._last_player_message_time <= self._last_handled_user_message_time:
             return
-        if cfg.triggerEnabled and self._last_player_message_time == self._last_handled_user_message_time:
-            return
         # Strict trigger gating: with trigger mode on, only messages that match the
         # trigger regex may produce a (scheduled) reply. Others stay silent.
         # Use the full raw line (prefix included) when available.
@@ -708,7 +706,6 @@ class AiPlayer:
     # ------------------------------------------------------------------
     def _start_ai_reply(self, user_message: str, user_message_time: int, is_trigger: bool) -> None:
         cfg = self.config
-        flag_key = 'trigger' if is_trigger else 'schedule'
         flag = self._trigger_reply_in_progress if is_trigger else self._schedule_reply_in_progress
         if flag:
             self._log(('触发' if is_trigger else '定时') + '回复已在进行中，跳过。')

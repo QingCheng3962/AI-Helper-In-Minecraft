@@ -746,7 +746,7 @@ class AiPlayerGUI:
         ttk.Label(info, justify='left', wraplength=780, foreground='#666666',
                   text=(
                       '原理：玩家在聊天里发 [点歌]歌名（或 [点歌]一起听 玩家），机器人用会员 Cookie 解析出\n'
-                      '可播放直链并\/msg 私聊回来，客户端 Mod 负责播放；GUI 只用来设置倍速\/歌词\/音量。\n'
+                      '可播放直链并/msg 私聊回来，客户端 Mod 负责播放；GUI 只用来设置倍速/歌词/音量。\n'
                       '  1) 把点歌 Mod（songmod，Fabric 1.21.1~26.2）放进玩家的 mods/ 文件夹；\n'
                       '  2) 玩家在聊天里发 [点歌]告白气球，或直接用 Mod 里的「点歌台」界面；\n'
                       '     （玩家发 [点歌]help 机器人会私聊他全部用法：歌名/停止/台/help/登录）\n'
@@ -3340,7 +3340,10 @@ class AiPlayerGUI:
                         text='扫描完成：%d 个开放端口，其中 %d 个是 Minecraft（%.1fs）'
                              % (len(open_ports), len(rows), elapsed)))
                 except Exception as e:  # noqa: BLE001
-                    win.after(0, lambda: status.config(text='扫描出错：' + str(e)))
+                    # `except ... as e` 结束时会 del e，after() 回调里再引用就是 NameError；
+                    # 先落成字符串再用默认参数绑进 lambda。
+                    message = '扫描出错：' + str(e)
+                    win.after(0, lambda m=message: status.config(text=m))
 
             state['thread'] = threading.Thread(target=work, daemon=True)
             state['thread'].start()

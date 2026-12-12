@@ -30,6 +30,13 @@ from typing import Any, Deque, Dict, List, Optional
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PHOTO_DIR = os.path.join(BASE_DIR, 'pic_http')
 PHOTO_PREFIX = '/pic_http/'
+_CHAT_DATE_RE = re.compile(r'\d{4}-\d{2}-\d{2}\Z')
+
+
+def valid_chat_date(value: str) -> bool:
+    """``/chat`` 的 date 会进响应头文件名和磁盘路径，只放行 YYYY-MM-DD。"""
+    return bool(_CHAT_DATE_RE.match(str(value or '').strip()))
+
 
 MAX_EVENTS = 500
 MAX_IMAGES = 500
@@ -893,6 +900,10 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         self._send_bytes(build_chat_index_html(days, title), 'text/html; charset=utf-8')
 
     def _serve_chat_day(self, date):
+        date = str(date or '').strip()
+        if not valid_chat_date(date):
+            self.send_error(404, 'Not Found')
+            return
         store = getattr(self.photo, 'chat_log', None)
         messages = store.messages_for_date(date) if store is not None else []
         title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
@@ -902,6 +913,9 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
         store = getattr(self.photo, 'chat_log', None)
         date = str(date or self._param('date', '') or '').strip()
+        if date and not valid_chat_date(date):
+            self.send_error(400, 'Bad date')
+            return
         messages = []
         if store is not None:
             try:
@@ -934,6 +948,9 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         since = self._int_param('since', 0, 0, 2 ** 62)
         limit = self._int_param('limit', 300, 1, 1000)
         date = str(self._param('date', '') or '').strip()
+        if date and not valid_chat_date(date):
+            self._json(400, {'ok': False, 'msg': 'bad date'})
+            return
         try:
             if date:
                 messages = [m for m in store.messages_for_date(date)

@@ -14,6 +14,7 @@ import subprocess
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .ai_player import AiPlayer, _BRACKET_LITERAL, _compile_trigger, _split_top_level_commas
@@ -227,7 +228,7 @@ class Controller:
         self._chat_dedupe: Dict[str, float] = {}
         # ---- 问答（聊天抢答）：SQLite 题库/记录 + 出题状态机 ----
         from .quiz import QuizStore, QuizEngine
-        self.quiz_store = QuizStore(Path(BASE_DIR) / 'quiz.db') if 'Path' in globals() else QuizStore(__import__('pathlib').Path(BASE_DIR) / 'quiz.db')
+        self.quiz_store = QuizStore(Path(BASE_DIR) / 'quiz.db')
         self.quiz = QuizEngine(
             self.quiz_store,
             lambda: self.config.qa,

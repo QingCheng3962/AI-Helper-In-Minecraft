@@ -331,6 +331,10 @@ class QuizEngine:
         answers = question.get('a')
         if qtype == 'choice':
             letter = _norm(text).upper().strip('.')
+            # 答案可能被导入成 ["B"]（JSON 里的数组写法），先归一化成字符串，
+            # 否则 str(["B"]) 得到 "['B']"，首字母永远对不上。
+            while isinstance(answers, list):
+                answers = answers[0] if answers else ''
             correct = str(answers or '').strip().upper()
             if letter and letter[0] == correct[:1]:
                 return True

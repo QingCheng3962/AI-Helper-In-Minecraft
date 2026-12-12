@@ -347,6 +347,8 @@ function sendChat(text) {
 function ensureEnd(reason) {
     if (spawnDone || endEmitted) return;
     if (unlockTimer) { clearTimeout(unlockTimer); unlockTimer = null; }
+    // 先记标记再发：之后 mineflayer 自己的 'end' 只做清理，不再重复上报。
+    endEmitted = true;
     emitEvent({ event: 'end', reason: String(reason == null ? '' : reason) });
 }
 
@@ -546,11 +548,13 @@ bot.on('error', (e) => {
 });
 
 bot.on('end', (reason) => {
+    const firstEnd = !endEmitted;
     endEmitted = true;
     stopMovement();
     if (autoEat) autoEat.stop();
     if (unlockTimer) { clearTimeout(unlockTimer); unlockTimer = null; }
-    emitEvent({ event: 'end', reason: reason == null ? '' : String(reason) });
+    // ensureEnd() 已经上报过（连接/认证阶段失败）时只做清理，避免 Python 收到两次 end。
+    if (firstEnd) emitEvent({ event: 'end', reason: reason == null ? '' : String(reason) });
 });
 
 bot.on('health', () => {

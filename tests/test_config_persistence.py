@@ -323,3 +323,54 @@ class RelatedPersistenceTests(unittest.TestCase):
                     # 老 JSON 已经迁走备份，不会继续被当数据源
                     self.assertFalse(path.exists())
             storage.Database.close_all()
+
+
+class ChatLogAndQaPersistenceTests(unittest.TestCase):
+    """chatlog / qa 段曾在 load 白名单里漏掉，保存后重启即回默认值。"""
+
+    def test_chatlog_and_qa_roundtrip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'config.json')
+            cfg = AppConfig()
+            cfg.chatlog.pageTitle = '我的聊天页'
+            cfg.chatlog.publicBase = 'https://example.com'
+            cfg.chatlog.maxEntries = 1234
+            cfg.chatlog.colorCodes = False
+            cfg.qa.enabled = True
+            cfg.qa.intervalSeconds = 99
+            self.assertTrue(cfg.save(path))
+            loaded = AppConfig.load(path)
+            self.assertEqual(loaded.chatlog.pageTitle, '我的聊天页')
+            self.assertEqual(loaded.chatlog.publicBase, 'https://example.com')
+            self.assertEqual(loaded.chatlog.maxEntries, 1234)
+            self.assertFalse(loaded.chatlog.colorCodes)
+            self.assertTrue(loaded.qa.enabled)
+            self.assertEqual(loaded.qa.intervalSeconds, 99)
+
+    def test_cleared_keywords_stay_empty(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'config.json')
+            cfg = AppConfig()
+            cfg.chatlog.keywords = []
+            cfg.chatlog.playerKeywords = []
+            cfg.chatlog.serverKeywords = []
+            self.assertTrue(cfg.save(path))
+            loaded = AppConfig.load(path)
+            self.assertEqual(loaded.chatlog.playerKeywords, [])
+            self.assertEqual(loaded.chatlog.serverKeywords, [])
+
+    def test_legacy_single_keyword_list_migrates_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'config.json'
+            path.write_text(json.dumps({'chatlog': {'keywords': ['老王', '交易']}},
+                                       ensure_ascii=False), encoding='utf-8')
+            loaded = AppConfig.load(str(path))
+            self.assertEqual(loaded.chatlog.playerKeywords, ['老王', '交易'])
+            self.assertEqual(loaded.chatlog.serverKeywords, ['老王', '交易'])
+            # 新字段存在且为空 = 用户主动清空，不能再被 keywords 填回
+            path.write_text(json.dumps(
+                {'chatlog': {'keywords': ['老王'], 'playerKeywords': [],
+                             'serverKeywords': []}}, ensure_ascii=False), encoding='utf-8')
+            loaded = AppConfig.load(str(path))
+            self.assertEqual(loaded.chatlog.playerKeywords, [])
+            self.assertEqual(loaded.chatlog.serverKeywords, [])

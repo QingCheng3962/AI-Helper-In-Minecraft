@@ -21,6 +21,15 @@ def _today(ts: float) -> str:
     return datetime.fromtimestamp(ts).strftime('%Y-%m-%d')
 
 
+def _valid_date(value: str) -> bool:
+    """只接受 YYYY-MM-DD：date 会参与拼文件名，必须挡住 ../ 之类。"""
+    try:
+        datetime.strptime(str(value or '').strip(), '%Y-%m-%d')
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
 class ChatLogStore:
     """内存环形 + 按天 JSONL 持久化，id 全局递增（重启后继续）。"""
 
@@ -114,9 +123,9 @@ class ChatLogStore:
         return days
 
     def messages_for_date(self, date: str) -> List[Dict[str, Any]]:
-        """读取某一天的玩家发言（只保留玩家消息）。"""
+        """读取某一天的聊天（玩家发言 + 服务器公告，网页单列表合并展示）。"""
         date = str(date or '').strip()
-        if not date:
+        if not _valid_date(date):
             return []
         path = self.dir / ('chat-' + date + '.jsonl')
         out: List[Dict[str, Any]] = []

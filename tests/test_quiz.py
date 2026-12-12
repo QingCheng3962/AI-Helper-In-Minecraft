@@ -153,3 +153,12 @@ class QuizEngineTest(unittest.TestCase):
         self.cfg.enabled = False
         self.engine.ask_public()
         self.assertEqual(self.chat, [])
+
+    def test_choice_answer_written_as_json_array(self):
+        """题库导入成 ["B"] 也要判对，不能被 str(list) 带偏。"""
+        q = {'type': 'choice', 'q': '最大的行星？',
+             'options': ['A. 地球', 'B. 木星'], 'a': ['B']}
+        self.assertTrue(self.engine._matches(q, 'B'))
+        self.assertTrue(self.engine._matches(q, 'b'))
+        self.assertFalse(self.engine._matches(q, 'A'))
+        self.assertFalse(self.engine._matches(q, 'C'))

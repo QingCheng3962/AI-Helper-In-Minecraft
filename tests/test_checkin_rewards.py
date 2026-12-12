@@ -218,12 +218,16 @@ class RewardCases(unittest.TestCase):
         finally:
             old.close()
 
+    def _sent(self, c):
+        """签到后还会追发一条运势，断言时看所有发言而不是最后一条。"""
+        return [call.args[0] for call in c.send_chat.call_args_list]
+
     def test_zero_rewards(self):
         c = controller(self.db)
         c.config.misc.checkinMoneyMin = c.config.misc.checkinMoneyMax = 0
         c._do_checkin('Alice')
         c._engine.say_result.assert_not_called()
-        self.assertIn('未設定獎勵', c.send_chat.call_args.args[0])
+        self.assertTrue(any('未設定獎勵' in text for text in self._sent(c)))
 
     def test_invalid_commands_do_not_consume_checkin(self):
         c = controller(self.db)
@@ -239,10 +243,12 @@ class RewardCases(unittest.TestCase):
         c = controller(self.db, self.engine(['not_sent', 'submitted']))
         c.config.misc.checkinText = 'CUSTOM {player} {money}'
         c._do_checkin('Alice')
-        self.assertNotIn('CUSTOM', c.send_chat.call_args.args[0])
+        self.assertFalse(any('CUSTOM' in text for text in self._sent(c)))
+        c.send_chat.reset_mock()
         c._do_checkin('Bob')
-        self.assertIn('CUSTOM Bob 20', c.send_chat.call_args.args[0])
-        self.assertIn('到帳尚未確認', c.send_chat.call_args.args[0])
+        sent = self._sent(c)
+        self.assertTrue(any('CUSTOM Bob 20' in text for text in sent))
+        self.assertTrue(any('到帳尚未確認' in text for text in sent))
 
     def test_old_builtin_message_migrates_but_custom_text_is_kept(self):
         from aafm_py.config import MiscConfig

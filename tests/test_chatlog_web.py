@@ -63,9 +63,21 @@ class WebPagesTest(unittest.TestCase):
         self.assertEqual(status, 200)
         page = body.decode('utf-8')
         self.assertIn('hi', page)
-        self.assertNotIn('welcome', page)  # 只保留玩家发言
+        # v0.3.10 起单日页面是「玩家 + 服务器公告」合并单列表
+        self.assertIn('welcome', page)
         data = json.loads(self._get('/chat/data?since=0')[1].decode('utf-8'))
         self.assertEqual([m['text'] for m in data['messages']], ['hi', 'welcome'])
+
+    def test_invalid_chat_date_rejected(self):
+        # date 会拼进文件名/响应头，必须只接受 YYYY-MM-DD
+        import urllib.error
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._get('/chat/2026-1-1')
+        self.assertEqual(ctx.exception.code, 404)
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._get('/chat/download?date=..%2F..%2Fx')
+        self.assertEqual(ctx.exception.code, 400)
+        self.assertEqual(self.store.messages_for_date('../../config'), [])
 
     def test_pic_page_and_numbered_file(self):
         name = 'unit_pic_test.png'
