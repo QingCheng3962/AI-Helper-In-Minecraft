@@ -2860,7 +2860,7 @@ class Controller:
             '',
             '【其它】',
             '· /tpa 玩家、/home、/sethome、/sit、/lay、/spin',
-            '· 完整说明见 readme/HELP.md；管理端群发命令在「杂项」页',
+            '· 完整说明见 docs/HELP.md；管理端群发命令在「杂项」页',
         ]
         for line in lines:
             if not line:

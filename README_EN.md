@@ -37,7 +37,7 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 
 ## Changelog
 
-> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **Only the two latest releases are kept here** (v0.4.0 and v0.3.10-fixed); everything from v0.3.10 back to v0.1.0 lives in [readme/更新日志_EN.md](readme/更新日志_EN.md) (Chinese: [readme/更新日志.md](readme/更新日志.md)). Historical labels were rewritten as `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2` (the last two are display-only, not valid SemVer; old tags and published releases stay untouched).
+> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **Only the two latest releases are kept here** (v0.4.0 and v0.3.10-fixed); everything from v0.3.10 back to v0.1.0 lives in [docs/更新日志_EN.md](docs/更新日志_EN.md) (Chinese: [docs/更新日志.md](docs/更新日志.md)). Historical labels were rewritten as `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2` (the last two are display-only, not valid SemVer; old tags and published releases stay untouched).
 
 ### v0.4.0
 
@@ -98,11 +98,10 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 ├─ mc-music-bridge/       # Optional server plugin for servers you control: ZMusicBridge
 │  ├─ src/main/java/...   #   zmusic:packet encoding + NetEase search + request logic
 │  └─ dist/               #   Built ZMusicBridge-1.0.0.jar
-├─ docs/                  # Integration docs (QQ images/messages to a website, ...)
 ├─ other_qq_pic_sent/     # Plan B relay: relay.py + stdlib web app + deployment templates
 ├─ promo/                 # Promo page (single 1920×1080 HTML, screen-record ready)
 ├─ run_with_api.py        # Launcher with a local HTTP API (optional)
-├─ readme/                # Docs: every .md except the READMEs
+├─ docs/                  # Docs: every .md except the READMEs / AGENTS.md
 │  ├─ 更新日志.md          #   Changelog, v0.3.10 and earlier (Chinese)
 │  ├─ 更新日志_EN.md       #   Same history in English
 │  ├─ HELP.md             #   Player guide (full text of `[trigger]help`)

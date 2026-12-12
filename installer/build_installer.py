@@ -63,7 +63,7 @@ ROOT_FILES = [
 ]
 
 #: 要带上的目录（相对路径）
-ROOT_DIRS = ['aafm_py', 'docs', 'readme', 'other_qq_pic_sent', 'promo', 'tests']
+ROOT_DIRS = ['aafm_py', 'docs', 'other_qq_pic_sent', 'promo', 'tests']
 
 #: 绝不能进安装包的用户数据
 EXCLUDE_NAMES = {
