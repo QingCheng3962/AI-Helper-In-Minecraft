@@ -374,3 +374,51 @@ class ChatLogAndQaPersistenceTests(unittest.TestCase):
             loaded = AppConfig.load(str(path))
             self.assertEqual(loaded.chatlog.playerKeywords, [])
             self.assertEqual(loaded.chatlog.serverKeywords, [])
+
+
+class StorageConfigTests(unittest.TestCase):
+    def test_defaults_are_local(self):
+        cfg = AppConfig()
+        self.assertEqual(cfg.storage.mode, 'local')
+        self.assertEqual(cfg.storage.mysqlPort, 3306)
+        self.assertEqual(cfg.storage.mysqlCharset, 'utf8mb4')
+
+    def test_bad_port_falls_back_to_3306(self):
+        from aafm_py.config import StorageConfig
+        st = StorageConfig()
+        st.mysqlPort = 'abc'
+        st.validate()
+        self.assertEqual(st.mysqlPort, 3306)
+        st.mysqlPort = 70000
+        st.validate()
+        self.assertEqual(st.mysqlPort, 65535)
+
+    def test_mode_and_name_sanitised(self):
+        from aafm_py.config import StorageConfig
+        st = StorageConfig()
+        st.mode = 'MySQL'
+        st.mysqlDatabase = 'aafm-test'
+        st.mysqlCharset = 'utf8mb4;drop'
+        st.validate()
+        self.assertEqual(st.mode, 'mysql')
+        self.assertEqual(st.mysqlDatabase, 'aafm')
+        self.assertEqual(st.mysqlCharset, 'utf8mb4')
+
+    def test_storage_roundtrip(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / 'config.json')
+            cfg = AppConfig()
+            cfg.storage.mode = 'mysql'
+            cfg.storage.mysqlHost = '10.0.0.5'
+            cfg.storage.mysqlPort = 3307
+            cfg.storage.mysqlUser = 'mc'
+            cfg.storage.mysqlPassword = 'p@ss'
+            cfg.storage.mysqlDatabase = 'mc_data'
+            self.assertTrue(cfg.save(path))
+            loaded = AppConfig.load(path)
+            self.assertEqual(loaded.storage.mode, 'mysql')
+            self.assertEqual(loaded.storage.mysqlHost, '10.0.0.5')
+            self.assertEqual(loaded.storage.mysqlPort, 3307)
+            self.assertEqual(loaded.storage.mysqlUser, 'mc')
+            self.assertEqual(loaded.storage.mysqlPassword, 'p@ss')
+            self.assertEqual(loaded.storage.mysqlDatabase, 'mc_data')

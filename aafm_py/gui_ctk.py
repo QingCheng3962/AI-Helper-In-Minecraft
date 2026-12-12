@@ -393,6 +393,96 @@ class CtkApp:
         self._field(misc, '每分钟上限', self.var_receipt_maxper, 90)
         self._check(misc, '仅生成预览不真打印（dry-run）', self.var_receipt_dryrun)
 
+        # ---- 数据存储：本地 SQLite / 网络 MySQL ----
+        self.var_storage_mode = ctk.StringVar(value='local')
+        self.var_storage_host = ctk.StringVar(value='127.0.0.1')
+        self.var_storage_port = ctk.StringVar(value='3306')
+        self.var_storage_user = ctk.StringVar(value='root')
+        self.var_storage_password = ctk.StringVar(value='')
+        self.var_storage_database = ctk.StringVar(value='aafm')
+        self.var_storage_charset = ctk.StringVar(value='utf8mb4')
+        store = self._section(tab, '数据存储（默认本地 .db；切 MySQL 自动建库建表，重启生效）')
+        mode_row = ctk.CTkFrame(store)
+        mode_row.pack(fill='x', padx=12, pady=2)
+        ctk.CTkLabel(mode_row, text='存储位置', width=96, anchor='e').pack(side='left')
+        ctk.CTkRadioButton(mode_row, text='本地 SQLite（默认）', value='local',
+                           variable=self.var_storage_mode,
+                           command=self._on_storage_mode).pack(side='left', padx=8, pady=2)
+        ctk.CTkRadioButton(mode_row, text='网络 MySQL', value='mysql',
+                           variable=self.var_storage_mode,
+                           command=self._on_storage_mode).pack(side='left', padx=8, pady=2)
+        self._field(store, '主机', self.var_storage_host, 260)
+        self._field(store, '端口', self.var_storage_port, 90)
+        self._field(store, '用户名', self.var_storage_user, 180)
+        self._field(store, '密码', self.var_storage_password, 180, show='*')
+        self._field(store, '数据库名', self.var_storage_database, 180)
+        self._field(store, '字符集', self.var_storage_charset, 90)
+        btn_row = ctk.CTkFrame(store)
+        btn_row.pack(fill='x', padx=12, pady=(4, 2))
+        ctk.CTkLabel(btn_row, text='', width=96).pack(side='left')
+        ctk.CTkButton(btn_row, text='测试连接', width=100,
+                      command=self._on_storage_test).pack(side='left', padx=8)
+        self.var_storage_status = ctk.StringVar(value='')
+        ctk.CTkLabel(store, textvariable=self.var_storage_status,
+                     text_color='#90a4ae', anchor='w').pack(anchor='w', padx=16, pady=(0, 2))
+        ctk.CTkLabel(store, text='首次连上且远端表为空时，会把本地 data.db / daily.db / quiz.db '
+                                 '的数据导入一次（本地文件保留）；连不上会自动回退本地并在日志提示。',
+                     text_color='#90a4ae', anchor='w', justify='left').pack(
+            anchor='w', padx=16, pady=(0, 8))
+
+
+    def _storage_vars_to_config(self):
+        from .config import StorageConfig
+        st = StorageConfig()
+        st.mode = (self.var_storage_mode.get() or 'local').strip().lower()
+        st.mysqlHost = (self.var_storage_host.get() or '').strip()
+        st.mysqlPort = self._as_int(self.var_storage_port, 3306)
+        st.mysqlUser = (self.var_storage_user.get() or '').strip()
+        st.mysqlPassword = self.var_storage_password.get() or ''
+        st.mysqlDatabase = (self.var_storage_database.get() or '').strip()
+        st.mysqlCharset = (self.var_storage_charset.get() or '').strip()
+        st.validate()
+        return st
+
+    def _on_storage_mode(self) -> None:
+        if (self.var_storage_mode.get() or 'local') == 'mysql':
+            self.var_storage_status.set('填好下面几项后点「测试连接」；保存并重启后生效。')
+        else:
+            self.var_storage_status.set('使用本地 SQLite，无需连接。')
+
+    def _on_storage_test(self) -> None:
+        from . import dbbackend
+        st = self._storage_vars_to_config()
+        if st.mode != 'mysql':
+            self.var_storage_status.set('本地 SQLite 模式，不需要连接。')
+            return
+        self.var_storage_status.set('正在连接…')
+
+        def work() -> None:
+            try:
+                dbbackend.probe(st)
+            except Exception as e:  # noqa: BLE001
+                message = '❌ ' + str(e)
+            else:
+                message = '✅ 连接成功（库/表会在启动时自动创建）'
+            self.after(0, lambda m=message: self.var_storage_status.set(m))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _refresh_storage(self) -> None:
+        st = getattr(self.controller.config, 'storage', None)
+        if st is None:
+            return
+        self.var_storage_mode.set('mysql' if str(getattr(st, 'mode', 'local')) == 'mysql'
+                                  else 'local')
+        self.var_storage_host.set(getattr(st, 'mysqlHost', '127.0.0.1'))
+        self.var_storage_port.set(str(getattr(st, 'mysqlPort', 3306)))
+        self.var_storage_user.set(getattr(st, 'mysqlUser', 'root'))
+        self.var_storage_password.set(getattr(st, 'mysqlPassword', ''))
+        self.var_storage_database.set(getattr(st, 'mysqlDatabase', 'aafm'))
+        self.var_storage_charset.set(getattr(st, 'mysqlCharset', 'utf8mb4'))
+        self._on_storage_mode()
+
 
     def _save_qa(self) -> None:
         cfg = self.controller.config
@@ -1275,6 +1365,8 @@ class CtkApp:
         self.var_chatlog_server_keywords.set('，'.join(getattr(cl_cfg, 'serverKeywords', []) or []))
         self.var_chatlog_server_only.set(bool(getattr(cl_cfg, 'serverKeywordOnly', False)))
         self._refresh_chatlog_info()
+        # --- 数据存储 ---
+        self._refresh_storage()
         # --- 杂项 / 外观 ---
         misc = cfg.misc
         source_labels = {'anime': '番剧追番榜', 'home': 'B 站首页推荐',
@@ -1402,6 +1494,8 @@ class CtkApp:
         misc.mcChatPaperWidth = 80 if self._as_int(self.var_receipt_paper, 58) == 80 else 58
         misc.mcChatPrintMaxPerMinute = max(0, self._as_int(self.var_receipt_maxper, 20))
         misc.mcChatPrintDryRun = bool(self.var_receipt_dryrun.get())
+        # --- 数据存储 ---
+        cfg.storage = self._storage_vars_to_config()
         # --- 外观（只存主题偏好；CTk 界面用深色系布局）---
         theme = {'深色': 'dark', '浅色': 'light', '跟随系统': 'auto'}.get(
             self.var_theme.get(), 'auto')

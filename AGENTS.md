@@ -57,7 +57,7 @@
 | `mc-song-mod/` | 客户端点歌 Mod（Fabric **1.21.1 ~ 26.2**）：`src/main`（共用）+ `src/legacy`（1.21.x，mojmap + 重映射 Loom，含界面）+ `src/modern`（26.x，Java 25，v0.3.6 起同样有新界面） |
 | `mc-music-bridge/` | 服务端插件（可选，ZMusic v5 协议） |
 | `HELP.md` | 玩家版游戏内帮助（`[触发词]帮助` 私聊内容的完整版） |
-| `README.md` / `README_EN.md` | 总说明 + 更新日志（新增功能记得补 vX.Y.Z 条目，中英各一份） |
+| `README.md` / `README_EN.md` | 总说明 + 完整更新日志（v0.3.11 起全部版本都在这里，中英各一份；新增功能记得补 vX.Y.Z 条目） |
 | `TODO.md` | 逐条改动记录（踩过的坑也记在这里） |
 
 ## 三、构建 / 测试
@@ -76,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - Python 改动至少过一遍 `python -m py_compile aafm_py/*.py`。
 - **只改 `aafm_py/` 的 bug 修复不需要重打 jar**；改了 `mc-song-mod/src/**` 或 `fabric.mod.json` 才需要。
 - jar 名格式：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
-- **版本号用语义化（SemVer）**：项目当前 `v0.3.10-fixed`、Mod 当前 `0.3.10-fixed`（都在 `README*.md` / `mc-song-mod/gradle.properties` / `package.json` 里改）；**README 只写最新版本，历史版本写 `更新日志.md`**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- **版本号用语义化（SemVer）**：项目当前 `v0.3.10-fixed`、Mod 当前 `0.3.10-fixed`（都在 `README*.md` / `mc-song-mod/gradle.properties` / `package.json` 里改）；**README 中英各一份，收录全部版本的更新记录（自 v0.3.11 起从 `更新日志.md` 合并而来）；`更新日志.md` 只作历史备份，不再新增**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
 
 ## 四、几个人肉踩过的坑（别重犯）
 
@@ -118,6 +118,9 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - **运行数据统一在 SQLite `data.db`**（`aafm_py/storage.py`）：好感度 / 写书进度 / 提示词模板 / QQ 账号。
   新加持久化数据时**加表**而不是新建 JSON；老 JSON 迁移必须「先导入、再备份成 .json.bak」，不许直接删用户数据。
 - 设置/凭据（`config.json` / `mcai_chat.json` / `auth_profile.json`）保持 JSON：要人手改、好备份，**不要**塞进数据库。
+- **可切网络 MySQL（v0.3.11 起）**：连接层统一在 `aafm_py/dbbackend.py`，`storage.py` / `dailydb.py` / `quiz.py` 都只写 SQLite 方言 SQL，由它翻译成 MySQL 并加表前缀（`data_` / `daily_` / `quiz_`）；默认 `storage.mode=local`，行为与旧版完全一致。
+  新增表/列时**改各模块的 DDL 常量**即可（连上会自动建表、`ALTER TABLE ADD COLUMN` 补列），别在业务代码里写 `IF NOT EXISTS` 之外的分支；MySQL 下 `TEXT` 不能做复合主键，用 `VARCHAR(n)`。
+  远端空库会在首次连接时整表导入一次本地 `.db`（标记在 `aafm_import_state`），本地文件不删；连不上时本次回退本地并在日志记 `storage_error`。
 - 安装包构建：`python installer/build_installer.py [--no-napcat] [--verify]`；改了打包逻辑后至少跑一次 `--verify`（会静默安装到临时目录并导入全部模块自检）。
   安装包产物在 `dist/installer/`，**不进仓库**，发布走 Release。
 

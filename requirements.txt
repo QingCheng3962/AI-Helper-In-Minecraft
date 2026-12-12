@@ -9,3 +9,5 @@ qrcode>=7.0
 customtkinter>=5.2
 # 可选：只有走 eapi 兜底接口时才需要（机器人主路径用旧接口，不装也能正常工作）
 cryptography>=41.0
+# 可选：设置里把存储从本地 .db 切成网络 MySQL 时才需要（纯 Python，无编译依赖）
+pymysql>=1.1

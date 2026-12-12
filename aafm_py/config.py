@@ -450,6 +450,49 @@ DEFAULT_CHAT_KEYWORDS = ['[Bot]', '求助', '交易', '举报', '管理', '外�
 
 
 @dataclass
+class StorageConfig:
+    """数据存储：本地 SQLite（默认）或网络 MySQL。
+
+    切换后需要重启生效；MySQL 库/表/列在首次连接时自动创建，空表会自动
+    导入一次本地 data.db / daily.db / quiz.db 的数据（本地文件保留）。
+    """
+    mode: str = 'local'                  # local | mysql
+    mysqlHost: str = '127.0.0.1'
+    mysqlPort: int = 3306
+    mysqlUser: str = 'root'
+    mysqlPassword: str = ''
+    mysqlDatabase: str = 'aafm'
+    mysqlCharset: str = 'utf8mb4'
+    mysqlTimeoutSeconds: int = 8
+    mysqlAutoCreateDatabase: bool = True
+
+    def validate(self) -> None:
+        self.mode = 'mysql' if str(self.mode or '').strip().lower() == 'mysql' else 'local'
+        self.mysqlHost = str(self.mysqlHost or '127.0.0.1').strip() or '127.0.0.1'
+        self.mysqlPort = max(1, min(65535, _int_or(self.mysqlPort, 3306)))
+        self.mysqlUser = str(self.mysqlUser or '').strip()
+        self.mysqlDatabase = _safe_mysql_name(self.mysqlDatabase, 'aafm')
+        self.mysqlCharset = _safe_mysql_name(self.mysqlCharset, 'utf8mb4', max_len=32)
+        self.mysqlTimeoutSeconds = _clamp_int(self.mysqlTimeoutSeconds, 2, 120)
+        self.mysqlAutoCreateDatabase = bool(self.mysqlAutoCreateDatabase)
+
+
+def _int_or(value: Any, default: int) -> int:
+    """转 int，转不了就用 default（端口这种别退回最小值）。"""
+    try:
+        return int(str(value).strip())
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_mysql_name(value: Any, default: str, max_len: int = 64) -> str:
+    text = str(value or '').strip() or default
+    if len(text) > max_len or not all(ch.isascii() and (ch.isalnum() or ch == '_') for ch in text):
+        return default
+    return text
+
+
+@dataclass
 class ChatLogConfig:
     """聊天记录网页（/chat）：所有玩家发言 + 服务器公告。"""
     enabled: bool = True
@@ -1206,6 +1249,7 @@ class AppConfig:
     docBook: DocBookConfig = field(default_factory=DocBookConfig)
     song: SongConfig = field(default_factory=SongConfig)
     affinity: AffinityConfig = field(default_factory=AffinityConfig)
+    storage: StorageConfig = field(default_factory=StorageConfig)
     misc: MiscConfig = field(default_factory=MiscConfig)
 
     def validate(self) -> None:
@@ -1235,6 +1279,7 @@ class AppConfig:
         self.docBook.validate()
         self.song.validate()
         self.affinity.validate()
+        self.storage.validate()
         self.misc.validate()
 
     def to_dict(self) -> Dict[str, Any]:
@@ -1253,7 +1298,7 @@ class AppConfig:
                                     'autoeat', 'healthAlert',
                                     'verify', 'commandBlock', 'logForward', 'qq', 'roster',
                                     'reconnect', 'appearance', 'docBook', 'song', 'affinity',
-                                    'misc'):
+                                    'storage', 'misc'):
                         sub = data.get(section)
                         if isinstance(sub, dict):
                             cur = getattr(cfg, section)

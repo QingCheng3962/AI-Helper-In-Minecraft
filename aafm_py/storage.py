@@ -31,8 +31,13 @@ import weakref
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from . import dbbackend
+
 #: 数据库文件名（放在项目根目录）
 DATA_FILE = 'data.db'
+
+#: 本库的表（MySQL 模式下统一加 data_ 前缀）
+DATA_TABLES = ('kv', 'affinity', 'prompt_templates', 'qq_accounts', 'meta')
 
 #: 表结构（加字段请改这里 + 写迁移）
 SCHEMA = (
@@ -72,18 +77,18 @@ class Database:
     def __init__(self, path: str):
         self.path = os.path.abspath(path)
         folder = os.path.dirname(self.path)
-        if folder:
+        if folder and not dbbackend.is_remote():
             os.makedirs(folder, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = sqlite3.connect(self.path, check_same_thread=False, timeout=15)
-        self._conn.row_factory = sqlite3.Row
+        self._conn = dbbackend.connect(self.path, dbbackend.PREFIX_DATA, DATA_TABLES, timeout=15)
         with self._lock:
-            self._conn.execute('PRAGMA journal_mode=WAL')
-            self._conn.execute('PRAGMA synchronous=NORMAL')
-            self._conn.execute('PRAGMA busy_timeout=15000')
-            for sql in SCHEMA:
-                self._conn.execute(sql)
-            self._conn.commit()
+            if not dbbackend.is_remote():
+                self._conn.execute('PRAGMA journal_mode=WAL')
+                self._conn.execute('PRAGMA synchronous=NORMAL')
+                self._conn.execute('PRAGMA busy_timeout=15000')
+            dbbackend.ensure_schema(self._conn, SCHEMA, dbbackend.PREFIX_DATA, DATA_TABLES)
+            dbbackend.import_from_sqlite(self._conn, self.path, DATA_TABLES,
+                                         dbbackend.PREFIX_DATA, 'data')
 
     @classmethod
     def for_base(cls, base_dir: str) -> 'Database':
@@ -155,7 +160,7 @@ class Database:
                 return
             try:
                 conn.close()
-            except sqlite3.Error:
+            except Exception:  # noqa: BLE001
                 pass
             self._conn = None
 

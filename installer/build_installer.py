@@ -42,12 +42,12 @@ CLIENT_GAME_VERSION = '1.20-26.3'
 MAGIC = b'AAFMINS1'
 FOOTER = 48
 
-#: 运行时要带的 site-packages（GUI + 网络 + 图片 + 加密 + 表格）
+#: 运行时要带的 site-packages（GUI + 网络 + 图片 + 加密 + 表格 + MySQL 客户端）
 SITE_PACKAGES = [
     'httpx', 'httpcore', 'h11', 'anyio', 'idna', 'certifi',
     'charset_normalizer', 'openpyxl', 'et_xmlfile', 'PIL', 'qrcode',
     'cryptography', 'cffi', 'pycparser', 'customtkinter', 'darkdetect',
-    'packaging', 'typing_extensions', 'png',
+    'packaging', 'typing_extensions', 'png', 'pymysql',
 ]
 
 #: Lib 里不用带的（体积/无关）

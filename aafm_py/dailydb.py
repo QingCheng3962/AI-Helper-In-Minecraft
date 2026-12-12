@@ -27,40 +27,45 @@ import uuid
 from datetime import date, timedelta
 from typing import Any, Callable, Dict, List, Optional
 
+from . import dbbackend
+
+#: 本库的表（MySQL 模式下统一加 daily_ 前缀）
+DAILY_TABLES = ('meta', 'checkin', 'lucky', 'checkin_rewards', 'player_stats')
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
-    key   TEXT PRIMARY KEY,
+    key   VARCHAR(64) PRIMARY KEY,
     value TEXT
 );
 CREATE TABLE IF NOT EXISTS lucky (
-    day     TEXT NOT NULL,
-    player  TEXT NOT NULL,
+    day     VARCHAR(16) NOT NULL,
+    player  VARCHAR(64) NOT NULL,
     value   INTEGER NOT NULL,
     updated REAL,
     PRIMARY KEY (day, player)
 );
 CREATE TABLE IF NOT EXISTS checkin (
-    day     TEXT NOT NULL,
-    player  TEXT NOT NULL,
+    day     VARCHAR(16) NOT NULL,
+    player  VARCHAR(64) NOT NULL,
     streak  INTEGER NOT NULL DEFAULT 0,
     total   INTEGER NOT NULL DEFAULT 0,
     updated REAL,
     PRIMARY KEY (day, player)
 );
 CREATE TABLE IF NOT EXISTS player_stats (
-    player   TEXT PRIMARY KEY,
-    last_day TEXT,
+    player   VARCHAR(64) PRIMARY KEY,
+    last_day VARCHAR(16),
     streak   INTEGER NOT NULL DEFAULT 0,
     total    INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS checkin_rewards (
-    day TEXT NOT NULL,
-    player TEXT NOT NULL,
-    kind TEXT NOT NULL CHECK(kind IN ('money', 'item')),
+    day VARCHAR(16) NOT NULL,
+    player VARCHAR(64) NOT NULL,
+    kind VARCHAR(16) NOT NULL CHECK(kind IN ('money', 'item')),
     snapshot TEXT NOT NULL,
-    state TEXT NOT NULL CHECK(state IN ('pending', 'sending', 'submitted', 'unknown')),
+    state VARCHAR(16) NOT NULL CHECK(state IN ('pending', 'sending', 'submitted', 'unknown')),
     attempts INTEGER NOT NULL DEFAULT 0,
-    last_error TEXT NOT NULL DEFAULT '',
+    last_error VARCHAR(255) NOT NULL DEFAULT '',
     updated REAL,
     PRIMARY KEY(day, player, kind)
 );
@@ -93,12 +98,17 @@ class DailyDB:
     # 连接 / 建表
     # ------------------------------------------------------------------
     def _open(self) -> None:
+        remote = dbbackend.is_remote()
         folder = os.path.dirname(self.path)
-        if folder:
+        if folder and not remote:
             os.makedirs(folder, exist_ok=True)
-        conn = sqlite3.connect(self.path, check_same_thread=False, timeout=10)
-        conn.execute('PRAGMA journal_mode=DELETE')
-        conn.executescript(SCHEMA)
+        conn = dbbackend.connect(self.path, dbbackend.PREFIX_DAILY, DAILY_TABLES, timeout=10)
+        if not remote:
+            conn.execute('PRAGMA journal_mode=DELETE')
+        statements = [s for s in SCHEMA.split(';') if s.strip()]
+        dbbackend.ensure_schema(conn, statements, dbbackend.PREFIX_DAILY, DAILY_TABLES)
+        dbbackend.import_from_sqlite(conn, self.path, DAILY_TABLES,
+                                     dbbackend.PREFIX_DAILY, 'daily')
         conn.commit()
         self._conn = conn
 
@@ -155,6 +165,8 @@ class DailyDB:
 
     def _rotate(self, day: str) -> str:
         """先完整建立新库再替换；备份失败时不推进日期（#20），未完成奖励不因跨日丢失。"""
+        if dbbackend.is_remote():
+            return self._rotate_remote(day)
         # 读取旧数据失败时不继续轮转（旧库保持原样，#20）
         stats = list(self.conn.execute(
             'SELECT player, last_day, streak, total FROM player_stats'))
@@ -193,6 +205,27 @@ class DailyDB:
                 except OSError:
                     pass
         return backup_path
+
+    def _rotate_remote(self, day: str) -> str:
+        """MySQL 版轮转：克隆三张当天表做备份，再清空；meta 最后才推进日期。"""
+        stamp = time.strftime('%Y%m%d_%H%M%S', time.localtime())
+        backup = ''
+        for table in ('checkin', 'lucky', 'checkin_rewards'):
+            real = dbbackend.real_table(table, dbbackend.PREFIX_DAILY)
+            bak = '%s_bak_%s' % (real, stamp)
+            self.conn.execute('CREATE TABLE IF NOT EXISTS %s LIKE %s' % (bak, real))
+            self.conn.execute('INSERT INTO %s SELECT * FROM %s' % (bak, real))
+            backup = bak
+        self.conn.commit()
+        self.conn.execute('DELETE FROM checkin')
+        self.conn.execute('DELETE FROM lucky')
+        # 只丢掉「已确认发放且属于旧日期」的奖励；pending/unknown 跨天保留（#20）
+        self.conn.execute("DELETE FROM checkin_rewards WHERE state='submitted' AND day<?", (day,))
+        self.conn.execute('INSERT INTO meta(key, value) VALUES(?, ?) '
+                          'ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                          ('current_day', day))
+        self.conn.commit()
+        return 'mysql:' + backup
 
     def _backup_name(self) -> str:
         stamp = time.strftime('%Y%m%d_%H%M%S', time.localtime())

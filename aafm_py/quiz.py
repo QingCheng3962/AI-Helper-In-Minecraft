@@ -14,7 +14,39 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from . import dbbackend
+
 LOCK = threading.RLock()
+
+#: 本库的表（MySQL 模式下统一加 quiz_ 前缀）
+QUIZ_TABLES = ('questions', 'records', 'ask_counts')
+
+QUIZ_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS questions(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        type TEXT NOT NULL DEFAULT 'text',
+        q TEXT NOT NULL,
+        a TEXT NOT NULL,
+        options TEXT DEFAULT '[]',
+        weight INTEGER DEFAULT 1,
+        reward TEXT DEFAULT '[]',
+        enabled INTEGER DEFAULT 1,
+        created_at REAL DEFAULT 0)""",
+    """CREATE TABLE IF NOT EXISTS records(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        player VARCHAR(64) NOT NULL,
+        question_id INTEGER,
+        correct INTEGER DEFAULT 0,
+        answer TEXT DEFAULT '',
+        reward TEXT DEFAULT '',
+        ts REAL DEFAULT 0)""",
+    """CREATE TABLE IF NOT EXISTS ask_counts(
+        day VARCHAR(16) NOT NULL,
+        player VARCHAR(64) NOT NULL,
+        cnt INTEGER DEFAULT 0,
+        PRIMARY KEY(day, player))""",
+    'CREATE INDEX IF NOT EXISTS idx_records_player ON records(player)',
+)
 
 DEFAULT_QUESTIONS: List[Dict[str, Any]] = [
     {'type': 'text', 'q': '中国的首都是哪里？', 'a': ['北京', 'Beijing'], 'weight': 1},
@@ -42,35 +74,14 @@ class QuizStore:
 
     def __init__(self, path: Path):
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.path), check_same_thread=False)
-        self._conn.row_factory = sqlite3.Row
+        if not dbbackend.is_remote():
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = dbbackend.connect(str(self.path), dbbackend.PREFIX_QUIZ, QUIZ_TABLES)
         with LOCK:
+            dbbackend.ensure_schema(self._conn, QUIZ_SCHEMA, dbbackend.PREFIX_QUIZ, QUIZ_TABLES)
+            dbbackend.import_from_sqlite(self._conn, str(self.path), QUIZ_TABLES,
+                                         dbbackend.PREFIX_QUIZ, 'quiz')
             cur = self._conn.cursor()
-            cur.execute("""CREATE TABLE IF NOT EXISTS questions(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                type TEXT NOT NULL DEFAULT 'text',
-                q TEXT NOT NULL,
-                a TEXT NOT NULL,
-                options TEXT DEFAULT '[]',
-                weight INTEGER DEFAULT 1,
-                reward TEXT DEFAULT '[]',
-                enabled INTEGER DEFAULT 1,
-                created_at REAL DEFAULT 0)""")
-            cur.execute("""CREATE TABLE IF NOT EXISTS records(
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                player TEXT NOT NULL,
-                question_id INTEGER,
-                correct INTEGER DEFAULT 0,
-                answer TEXT DEFAULT '',
-                reward TEXT DEFAULT '',
-                ts REAL DEFAULT 0)""")
-            cur.execute("""CREATE TABLE IF NOT EXISTS ask_counts(
-                day TEXT NOT NULL,
-                player TEXT NOT NULL,
-                cnt INTEGER DEFAULT 0,
-                PRIMARY KEY(day, player))""")
-            cur.execute("CREATE INDEX IF NOT EXISTS idx_records_player ON records(player)")
             if cur.execute('SELECT COUNT(*) FROM questions').fetchone()[0] == 0:
                 for item in DEFAULT_QUESTIONS:
                     self._insert(cur, item)

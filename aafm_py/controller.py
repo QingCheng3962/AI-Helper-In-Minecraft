@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 from .ai_player import AiPlayer, _BRACKET_LITERAL, _compile_trigger, _split_top_level_commas
 from .affinity import AffinityStore
 from .dailydb import DailyDB
-from . import docbook, storage
+from . import dbbackend, docbook, storage
 from .bot_engine import BotEngine, BASE_DIR, SendResult
 from .config import (AiPlayerConfig, AppConfig, BOOK_PROGRESS_FILE,
                      DEFAULT_BASE_URLS, load_auth_profile, save_json)
@@ -161,10 +161,31 @@ class Controller:
     _MEDIA_EXTS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp',
                    '.mp4', '.m4v', '.mov')
 
+    def _configure_storage(self) -> None:
+        """按配置决定本地/MySQL；MySQL 连不上就本次退回本地，不挡启动。"""
+        spec = getattr(self.config, 'storage', None)
+        if spec is None or str(getattr(spec, 'mode', 'local')).lower() != 'mysql':
+            dbbackend.configure(None)
+            return
+        try:
+            dbbackend.probe(spec)
+        except Exception as e:  # noqa: BLE001
+            self.storage_error = str(e)
+            print('[mcai] MySQL 连接失败，本次使用本地存储：%s' % e)
+            self._post_ui({'kind': 'log', 'level': 'warn',
+                           'message': 'MySQL 连接失败，本次已回退本地 SQLite：%s' % e})
+            dbbackend.configure(None)
+            return
+        dbbackend.configure(spec)
+
     def __init__(self) -> None:
         self.config: AppConfig = AppConfig.load()
         self.ai_config: AiPlayerConfig = AiPlayerConfig.load()
         self.ui_queue: "queue.Queue[Dict[str, Any]]" = queue.Queue()
+
+        # ---- 存储方式：本地 SQLite（默认）/ MySQL；选 MySQL 先探活，失败本次回退本地 ----
+        self.storage_error = ''
+        self._configure_storage()
 
         self.roster = Roster(enabled=self.config.roster.enabled)
         self._load_roster_files()

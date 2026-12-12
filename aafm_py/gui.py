@@ -873,6 +873,43 @@ class AiPlayerGUI:
         sc = ScrollFrame(host)
         sc.pack(fill='both', expand=True)
 
+        # ---------------- 数据存储（本地 / MySQL） ----------------
+        store = ttk.LabelFrame(
+            sc.inner, text='数据存储（默认本地 .db；切 MySQL 后自动建库建表建列，重启生效）', padding=8)
+        store.pack(fill='x', pady=(8, 0))
+        self.var_storage_mode = tk.StringVar(value='local')
+        ttk.Radiobutton(store, text='本地 SQLite（data.db / daily.db / quiz.db，默认）',
+                        value='local', variable=self.var_storage_mode,
+                        command=self._on_storage_mode).grid(
+            row=0, column=0, columnspan=3, sticky='w', padx=4, pady=2)
+        ttk.Radiobutton(store, text='网络 MySQL（多台机器共用一份数据）',
+                        value='mysql', variable=self.var_storage_mode,
+                        command=self._on_storage_mode).grid(
+            row=1, column=0, columnspan=3, sticky='w', padx=4, pady=2)
+        self.var_storage_host = tk.StringVar(value='127.0.0.1')
+        self.var_storage_port = tk.StringVar(value='3306')
+        self.var_storage_user = tk.StringVar(value='root')
+        self.var_storage_password = tk.StringVar(value='')
+        self.var_storage_database = tk.StringVar(value='aafm')
+        self.var_storage_charset = tk.StringVar(value='utf8mb4')
+        self._entry(store, 2, '主机', self.var_storage_host, hint='例：127.0.0.1 / db.example.com')
+        self._entry(store, 3, '端口', self.var_storage_port, hint='默认 3306')
+        self._entry(store, 4, '用户名', self.var_storage_user)
+        self._entry(store, 5, '密码', self.var_storage_password, show='*')
+        self._entry(store, 6, '数据库名', self.var_storage_database,
+                    hint='不存在会自动创建；三套数据按 data_/daily_/quiz_ 前缀建表')
+        self._entry(store, 7, '字符集', self.var_storage_charset, hint='默认 utf8mb4')
+        self.var_storage_status = tk.StringVar(value='')
+        ttk.Button(store, text='测试连接', command=self._on_storage_test).grid(
+            row=8, column=1, sticky='w', padx=4, pady=(4, 2))
+        ttk.Label(store, textvariable=self.var_storage_status,
+                  foreground='#888888').grid(row=8, column=2, sticky='w', padx=4)
+        ttk.Label(store, text='首次连上且远端表为空时，会把本地 data.db / daily.db / quiz.db '
+                             '的数据导入一次（本地文件保留）；MySQL 连不上会自动回退本地并提示。',
+                  foreground='#888888', wraplength=760, justify='left').grid(
+            row=9, column=0, columnspan=3, sticky='w', padx=4, pady=(2, 0))
+        store.columnconfigure(1, weight=1)
+
         # ---------------- 问答（聊天抢答） ----------------
         qa = ttk.LabelFrame(sc.inner, text='问答（聊天抢答）：<触发词>出题 / <触发词>答题记录 / <触发词>答案', padding=8)
         qa.pack(fill='x', pady=(8, 0))
@@ -2547,6 +2584,45 @@ class AiPlayerGUI:
                 row=row, column=col + 2, sticky='w', padx=4)
         return e
 
+    # ---------------- 数据存储（本地 / MySQL） ----------------
+    def _storage_vars_to_config(self):
+        from .config import StorageConfig
+        st = StorageConfig()
+        st.mode = (self.var_storage_mode.get() or 'local').strip().lower()
+        st.mysqlHost = self.var_storage_host.get().strip()
+        st.mysqlPort = self._parse_int(self.var_storage_port.get(), 3306)
+        st.mysqlUser = self.var_storage_user.get().strip()
+        st.mysqlPassword = self.var_storage_password.get()
+        st.mysqlDatabase = self.var_storage_database.get().strip()
+        st.mysqlCharset = self.var_storage_charset.get().strip()
+        st.validate()
+        return st
+
+    def _on_storage_mode(self) -> None:
+        if (self.var_storage_mode.get() or 'local') == 'mysql':
+            self.var_storage_status.set('填好下面几项后点「测试连接」；保存并重启后生效。')
+        else:
+            self.var_storage_status.set('使用本地 SQLite，无需连接。')
+
+    def _on_storage_test(self) -> None:
+        from . import dbbackend
+        st = self._storage_vars_to_config()
+        if st.mode != 'mysql':
+            self.var_storage_status.set('本地 SQLite 模式，不需要连接。')
+            return
+        self.var_storage_status.set('正在连接…')
+
+        def work() -> None:
+            try:
+                dbbackend.probe(st)
+            except Exception as e:  # noqa: BLE001
+                message = '❌ ' + str(e)
+            else:
+                message = '✅ 连接成功（库/表会在启动时自动创建）'
+            self.root.after(0, lambda m=message: self.var_storage_status.set(m))
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _append_log(self, text: str, tag: str = 'info') -> None:
         stamp = time.strftime('[%H:%M:%S] ')
         self.log_text.configure(state='normal')
@@ -2845,6 +2921,17 @@ class AiPlayerGUI:
             self.var_misc_checkin_text.set(misc.checkinText)
             self.var_misc_checkin_repeat.set(misc.checkinRepeatText)
             self.var_misc_checkin_off.set(misc.checkinOffText)
+            st = getattr(cfg, 'storage', None)
+            if st is not None:
+                self.var_storage_mode.set('mysql' if str(getattr(st, 'mode', 'local')) == 'mysql'
+                                          else 'local')
+                self.var_storage_host.set(getattr(st, 'mysqlHost', '127.0.0.1'))
+                self.var_storage_port.set(str(getattr(st, 'mysqlPort', 3306)))
+                self.var_storage_user.set(getattr(st, 'mysqlUser', 'root'))
+                self.var_storage_password.set(getattr(st, 'mysqlPassword', ''))
+                self.var_storage_database.set(getattr(st, 'mysqlDatabase', 'aafm'))
+                self.var_storage_charset.set(getattr(st, 'mysqlCharset', 'utf8mb4'))
+                self._on_storage_mode()
             self.var_misc_bili_cookie.set(misc.biliCookie or '')
             self._bili_fav_cur = {'media_id': int(misc.biliFavMediaId or 0),
                                   'name': str(misc.biliFavName or '')}
@@ -3164,6 +3251,8 @@ class AiPlayerGUI:
         song.instantPlay = bool(self.var_song_instant_play.get())
         song.privatePlay = bool(self.var_song_private_play.get())
         song.validate()
+
+        cfg.storage = self._storage_vars_to_config()
 
         misc = cfg.misc
         misc.videoEnabled = bool(self.var_misc_video_enabled.get())
