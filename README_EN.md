@@ -2,7 +2,7 @@
 
 # AI Helper In Minecraft
 
-**Current version: v0.3.10-fixed** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
+**Current version: v0.4.0** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
 
 A "client-less" Minecraft AI player: it never opens the game itself. A GUI drives a mineflayer engine to join a server, and a large language model powers the in-game chat behaviour.
 
@@ -37,18 +37,19 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 
 ## Changelog
 
-> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **This file keeps the complete history from v0.3.11 down to v0.1.0** — nothing is split into another file; `更新日志.md` keeps a copy of the same history.
+> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **This file keeps the complete history from v0.4.0 down to v0.1.0** — nothing is split into another file; `更新日志.md` keeps a copy of the same history.
 >
 > Historical display labels were rewritten: `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2`. Of these, `0.3.0.1` / `0.3.0.2` are **display-only** labels (old tags `v3.1` / `v3.2.0`) and not valid SemVer; old tags and published releases stay untouched.
 
-### v0.3.11 (unreleased)
+### v0.4.0
 
 - **Switchable data storage**: a new "Data storage" block in the settings offers **local SQLite (default, unchanged behaviour)** or **network MySQL**. For MySQL, fill in host / port / user / password / database / charset, verify with "Test connection", then save and restart.
 - **Database, tables and columns created automatically**: a missing MySQL database is created with `CREATE DATABASE`; the three datasets are created with the `data_` / `daily_` / `quiz_` prefixes (check-in, fortune, affinity, quiz, KV, prompt templates and QQ accounts all included), and missing columns are added with `ALTER TABLE ADD COLUMN`.
 - **One-time import of local data**: when the remote tables are empty on first connect, the existing `data.db` / `daily.db` / `quiz.db` are copied over once (local files are kept, the result is recorded in `aafm_import_state`, and a failed run retries on the next start).
 - **MySQL daily rotation**: instead of "back up the file and start a new database", the daily tables are cloned with `CREATE TABLE … LIKE …` into `daily_checkin_bak_<time>` etc., and `player_stats` (streaks) still carries over.
 - **Failures never block startup**: if the MySQL probe fails, this run falls back to local SQLite and the reason is logged.
-- Dependency: optional `pymysql` (only used in MySQL mode); new `tests/test_dbbackend.py` (24 tests), 215 Python tests passing.
+- **P0–P2 audit fixes**: the `chatlog` / `qa` config sections are read back after saving (they used to reset on restart); clearing the chat keywords no longer refills them with defaults; the port-scanner thread no longer raises `NameError`; multiple-choice answers stored as an array (e.g. `["B"]`) are scored correctly; the `date` parameter of `/chat`, `/chat/download` and `/chat/data` is validated; dead code and a duplicated Node-side `end` report were removed.
+- Dependencies: optional `pymysql` (MySQL mode only, now in `requirements.txt` and the installer runtime); new `tests/test_dbbackend.py` (24 tests) plus storage config tests — 215 Python and 58 Node tests pass.
 
 ### v0.3.10-fixed
 
