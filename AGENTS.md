@@ -56,9 +56,8 @@
 | `bot_engine.js` / `qq_engine.js` | Node 端：mineflayer 无头引擎 / OneBot 11 QQ 转述 |
 | `mc-song-mod/` | 客户端点歌 Mod（Fabric **1.21.1 ~ 26.2**）：`src/main`（共用）+ `src/legacy`（1.21.x，mojmap + 重映射 Loom，含界面）+ `src/modern`（26.x，Java 25，v0.3.6 起同样有新界面） |
 | `mc-music-bridge/` | 服务端插件（可选，ZMusic v5 协议） |
-| `HELP.md` | 玩家版游戏内帮助（`[触发词]帮助` 私聊内容的完整版） |
-| `README.md` / `README_EN.md` | 总说明 + 完整更新日志（v0.3.11 起全部版本都在这里，中英各一份；新增功能记得补 vX.Y.Z 条目） |
-| `TODO.md` | 逐条改动记录（踩过的坑也记在这里） |
+| `readme/` | 除 README 外的全部文档：`更新日志.md` / `更新日志_EN.md`（v0.3.10 及更早的历史更新）、`HELP.md`（玩家说明书）、`TODO.md`（逐条改动记录）、QSP 接入说明 |
+| `README.md` / `README_EN.md` | 总说明 + **最近两次更新**（中英各一份，留在仓库根目录；新增功能记得补 vX.Y.Z 条目，并把更早的条目移进 `readme/更新日志*.md`） |
 
 ## 三、构建 / 测试
 
@@ -76,7 +75,8 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - Python 改动至少过一遍 `python -m py_compile aafm_py/*.py`。
 - **只改 `aafm_py/` 的 bug 修复不需要重打 jar**；改了 `mc-song-mod/src/**` 或 `fabric.mod.json` 才需要。
 - jar 名格式：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
-- **版本号用语义化（SemVer）**：项目当前 `v0.4.0`；Mod 当前 `0.3.10-fixed`（v0.4.0 只改 Python / 文档，Mod 没重打，跟着改 Mod 版本或重打 jar 才算数，改的话同步 `mc-song-mod/gradle.properties`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份，收录全部版本的更新记录（自 v0.4.0 起从 `更新日志.md` 合并而来）；`更新日志.md` 只作历史备份，不再新增**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- **版本号用语义化（SemVer）**：项目当前 `v0.4.0`；Mod 当前 `0.3.10-fixed`（v0.4.0 只改 Python / 文档，Mod 没重打，跟着改 Mod 版本或重打 jar 才算数，改的话同步 `mc-song-mod/gradle.properties`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `readme/更新日志.md`（中文）与 `readme/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- **文档位置**：除 `README.md` / `README_EN.md` 外的 `.md` 一律放 `readme/`；`AGENTS.md` 例外，必须留在根目录（Claude Code / Codex 只从根目录自动加载）。`readme/` 里的文档引用项目其它目录时用 `../` 前缀。
 
 ## 四、几个人肉踩过的坑（别重犯）
 
