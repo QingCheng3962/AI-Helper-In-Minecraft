@@ -88,6 +88,10 @@ _MC_COLOR_RE = re.compile(r'(?:&|§)[0-9a-fk-orA-FK-OR]|(?:&|§)x(?:[0-9a-fA-F](
 QQ_IMAGE_TOKEN = '\ue000'
 QQ_VIDEO_TOKEN = '\ue001'
 
+# 玩家说明书（docs/help-player.md）的 GitHub 网页地址，游戏内帮助末尾直接给出链接，
+# 玩家点开就是排版好的说明，不用去翻本地文件。
+HELP_PAGE_URL = 'https://github.com/QingCheng3962/AI-Helper-In-Minecraft/blob/main/docs/help-player.md'
+
 
 class _MediaTooLarge(Exception):
     """媒体超过单文件大小上限（由配置决定）。"""
@@ -2860,7 +2864,7 @@ class Controller:
             '',
             '【其它】',
             '· /tpa 玩家、/home、/sethome、/sit、/lay、/spin',
-            '· 完整说明见 docs/HELP.md；管理端群发命令在「杂项」页',
+            '· 完整说明见 ' + HELP_PAGE_URL + '；管理端群发命令在「杂项」页',
         ]
         for line in lines:
             if not line:

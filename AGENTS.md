@@ -56,7 +56,7 @@
 | `bot_engine.js` / `qq_engine.js` | Node 端：mineflayer 无头引擎 / OneBot 11 QQ 转述 |
 | `mc-song-mod/` | 客户端点歌 Mod（Fabric **1.21.1 ~ 26.2**）：`src/main`（共用）+ `src/legacy`（1.21.x，mojmap + 重映射 Loom，含界面）+ `src/modern`（26.x，Java 25，v0.3.6 起同样有新界面） |
 | `mc-music-bridge/` | 服务端插件（可选，ZMusic v5 协议） |
-| `docs/` | 除 README / AGENTS 外的全部文档：`更新日志.md` / `更新日志_EN.md`（v0.3.10 及更早的历史更新）、`HELP.md`（玩家说明书）、`TODO.md`（逐条改动记录）、QSP 接入说明 |
+| `docs/` | 除 README / AGENTS 外的全部文档：`更新日志.md` / `更新日志_EN.md`（v0.3.10 及更早的历史更新）、`help-player.md`（玩家说明书，README 里以 GitHub 网页链接对外）、`TODO.md`（逐条改动记录）、QSP 接入说明 |
 | `README.md` / `README_EN.md` | 总说明 + **最近两次更新**（中英各一份，留在仓库根目录；新增功能记得补 vX.Y.Z 条目，并把更早的条目移进 `docs/更新日志*.md`） |
 
 ## 三、构建 / 测试

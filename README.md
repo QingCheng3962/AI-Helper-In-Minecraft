@@ -43,6 +43,7 @@
 - 日志保存（底层自动）：日志页里的所有内容——包括服务器聊天、公告/指令输出、私聊、ActionBar 以及程序自身日志——都会在内存中缓存，**每跨过一天或关闭程序时**写入 `logs/yyyy_mm_dd_第N次.txt`（同一天多次保存依次为 第1次、第2次…）。
 - 游戏内点歌（**mc-song-mod** 客户端 Mod）：玩家在聊天里发 `[点歌]歌名`（触发词可改）→ **机器人**用会员账号解析出可播放直链、**私聊发回给点歌的人** → 该玩家的客户端 Mod 播放，**谁点谁听**（不打扰别人），而**服务端不需要装任何插件**。机器人不在线时客户端可本地兜底（自己搜网易云）。玩家发 `[点歌]help` 机器人会私聊他全部用法。详见 [`mc-song-mod/README.md`](mc-song-mod/README.md)。（另有 `mc-music-bridge/`：给**自己能装插件**的服务端用的 ZMusic 服务端插件，可选。）
 - **Minecraft 聊天小票机**（**杂项** 页）：只把玩家聊天打印到 Windows 热敏小票机，效果相当于把 `chat.log` 打到纸上；不打印服务器消息、机器人发言、ActionBar，也没有标题/分隔线/切纸。ESC/POS + GBK，后台队列打印，不阻塞 MC；支持 58/80mm、每分钟上限、`/命令` 跳过和仅生成预览。
+- **玩家说明书**：玩家在游戏里发 `[提示词]帮助`（触发词可改），机器人会**私聊**他全部指令；完整版（点歌、好感度、视频推荐、幸运值、常见问题、给服主的配置表）在 GitHub 网页就能看：**[help-player.md](https://github.com/QingCheng3962/AI-Helper-In-Minecraft/blob/main/docs/help-player.md)**，仓库里也有一份 [`docs/help-player.md`](docs/help-player.md)。
 
 ## 更新日志
 
@@ -113,7 +114,7 @@
 ├─ docs/                  # 文档目录（除 README / AGENTS 外的 .md 都在这里）
 │  ├─ 更新日志.md         #   历史更新记录（v0.3.10 及更早）
 │  ├─ 更新日志_EN.md      #   同一份历史的英文版
-│  ├─ HELP.md             #   玩家说明书（[提示词]帮助 的完整版）
+│  ├─ help-player.md      #   玩家说明书（[提示词]帮助 的完整版）
 │  ├─ TODO.md             #   逐条改动记录 / 踩坑
 │  └─ how to use QSP(...).md   # QQ 图片发到 MC / 网站 的完整说明
 ├─ LICENSE                # Apache-2.0

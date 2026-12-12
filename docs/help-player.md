@@ -1,7 +1,8 @@
-# 游戏内帮助（HELP）
+# 玩家说明书（help-player）
 
 > 这是给**玩家**看的说明书，也是机器人 `[提示词]帮助` 私聊内容的完整版。
-> 在聊天里发 `[提示词]帮助`（例如 `[DiaoHelper]帮助`）就会收到一份精简版。
+> 在聊天里发 `[提示词]帮助`（例如 `[DiaoHelper]帮助`）就会收到一份精简版，末尾会给出本页的 GitHub 链接。
+> 本页在线地址：https://github.com/QingCheng3962/AI-Helper-In-Minecraft/blob/main/docs/help-player.md
 
 ---
 
@@ -176,6 +177,6 @@ A：服务器会过滤聊天里的链接（替换成 `[链接]`），所以机�
 | `daily.db`（机器人目录，**别删**） | 当天的幸运值 + 签到记录；跨天自动把旧库备份到 `db_backup/db_backup_<时间>.db` 再重建当天数据 |
 | `mc-song-mod/src/main/resources/fabric.mod.json` | Mod 元数据（版本、依赖） |
 | `README.md` | 项目总说明 / 更新日志 |
-| `HELP.md` | 这份玩家说明书 |
+| `help-player.md` | 这份玩家说明书（GitHub 网页版可直接打开） |
 
 **License**：Apache-2.0

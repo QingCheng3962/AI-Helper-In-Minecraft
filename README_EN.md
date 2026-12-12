@@ -34,6 +34,7 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 - Auto re-login: when a LittleSkin session becomes invalid (e.g. "Invalid access token"), it launches the login flow automatically and reconnects.
 - Auto reconnect & kick handling (**Reconnect·Kick** tab): when the connection ends by itself (drop / kick) the bot reconnects after a configurable delay, up to a configurable number of attempts (reset on a successful spawn). After being kicked and reconnecting it can send `/lobby` automatically. Clicking **Disconnect** manually never triggers a reconnect.
 - Appearance (**Appearance** tab): pick a PNG / JPG as the window background image and dim it; the text theme can be **Auto (from background brightness)** / light background with black text / dark background with white text.
+- **Player guide**: players send `[trigger]help` in game (trigger configurable) and the bot **DMs** them the whole command list; the complete guide (song requests, affinity, video picks, lucky value, FAQ, server-owner config map) is readable on GitHub at **[help-player.md](https://github.com/QingCheng3962/AI-Helper-In-Minecraft/blob/main/docs/help-player.md)**, with a copy at [`docs/help-player.md`](docs/help-player.md).
 
 ## Changelog
 
@@ -104,7 +105,7 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 ├─ docs/                  # Docs: every .md except the READMEs / AGENTS.md
 │  ├─ 更新日志.md          #   Changelog, v0.3.10 and earlier (Chinese)
 │  ├─ 更新日志_EN.md       #   Same history in English
-│  ├─ HELP.md             #   Player guide (full text of `[trigger]help`)
+│  ├─ help-player.md      #   Player guide (full text of `[trigger]help`)
 │  ├─ TODO.md             #   Change log / lessons learned
 │  └─ how to use QSP(...).md  # QQ images to MC / website guide
 ├─ LICENSE                # Apache-2.0
