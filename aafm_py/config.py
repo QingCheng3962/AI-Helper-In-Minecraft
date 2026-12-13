@@ -447,6 +447,8 @@ class QuizConfig:
 
 
 DEFAULT_CHAT_KEYWORDS = ['[Bot]', '求助', '交易', '举报', '管理', '外挂', '诈骗', '刷屏']
+# 服务器公告的身份特征（这几类前缀/关键词出现时，这条聊天就算服务器消息）
+DEFAULT_SERVER_CHAT_KEYWORDS = ['[权力宝石]', '[教育部]', '[Server]', '[+]', '[-]', 'joined']
 
 
 @dataclass
@@ -504,11 +506,17 @@ class ChatLogConfig:
     keywords: List[str] = field(default_factory=lambda: list(DEFAULT_CHAT_KEYWORDS))
     keywordOnly: bool = True
     playerKeywords: List[str] = field(default_factory=lambda: list(DEFAULT_CHAT_KEYWORDS))
-    serverKeywords: List[str] = field(default_factory=lambda: list(DEFAULT_CHAT_KEYWORDS))
-    playerKeywordOnly: bool = True
+    serverKeywords: List[str] = field(default_factory=lambda: list(DEFAULT_SERVER_CHAT_KEYWORDS))
+    # 玩家发言默认全记（不需要命中关键词）；服务器消息默认也全记，关键词可用来过滤
+    playerKeywordOnly: bool = False
     serverKeywordOnly: bool = False
     # 保留 & / § 颜色代码，网页端按原版颜色渲染
     colorCodes: bool = True
+    # 允许玩家在网页上传自己的日志补进聊天记录（关闭后网页隐藏「上传日志」按钮）
+    allowUpload: bool = True
+    uploadMaxKb: int = 2048
+    # 上传审核：开启后上传先进待审队列，管理员在 /chat/studio 通过才入档
+    reviewUpload: bool = False
 
     def validate(self) -> None:
         self.publicBase = str(self.publicBase or '').strip().rstrip('/')
@@ -518,6 +526,12 @@ class ChatLogConfig:
         except (TypeError, ValueError):
             self.maxEntries = 50000
         self.enabled = bool(self.enabled)
+        self.allowUpload = bool(self.allowUpload)
+        self.reviewUpload = bool(self.reviewUpload)
+        try:
+            self.uploadMaxKb = max(16, min(8192, int(self.uploadMaxKb)))
+        except (TypeError, ValueError):
+            self.uploadMaxKb = 2048
         self.keywords = [str(x).strip() for x in (self.keywords or []) if str(x).strip()]
         self.playerKeywords = [str(x).strip() for x in (self.playerKeywords or []) if str(x).strip()]
         self.serverKeywords = [str(x).strip() for x in (self.serverKeywords or []) if str(x).strip()]

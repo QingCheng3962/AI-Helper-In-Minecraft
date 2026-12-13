@@ -147,7 +147,19 @@ class ChatLogStore:
             with self._lock:
                 out = [it for it in self._entries
                        if _today(float(it.get('t') or 0)) == date]
-        out.sort(key=lambda it: int(it.get('id') or 0))
+        out.sort(key=lambda it: (float(it.get('t') or 0), int(it.get('id') or 0)))
+        return out
+
+    def signatures_for_date(self, date: str) -> set:
+        """当天已有消息的指纹（秒级时间 + 类型 + 玩家 + 正文），玩家上传日志时去重用。"""
+        out = set()
+        for item in self.messages_for_date(date):
+            try:
+                stamp = int(float(item.get('t') or 0))
+            except (TypeError, ValueError):
+                stamp = 0
+            out.add((stamp, str(item.get('kind') or ''), str(item.get('player') or ''),
+                     str(item.get('text') or '')))
         return out
 
     def since(self, last_id: int, limit: int = 300) -> List[Dict[str, Any]]:

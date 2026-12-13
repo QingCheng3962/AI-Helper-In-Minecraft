@@ -1,8 +1,16 @@
 # Changelog (history)
 
-> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **This file keeps every release from v0.3.10 down to v0.1.0**; v0.4.0 and v0.3.10-fixed live in the [README](../README_EN.md#changelog). The Chinese version is [更新日志.md](更新日志.md).
+> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **This file keeps every release from v0.3.10-fixed down to v0.1.0**; v0.4.1 and v0.4.0 live in the [README](../README_EN.md#changelog). The Chinese version is [更新日志.md](更新日志.md).
 >
 > Historical display labels were rewritten: `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2`. Of these, `0.3.0.1` / `0.3.0.2` are **display-only** labels (old tags `v3.1` / `v3.2.0`) and not valid SemVer; old tags and published releases stay untouched.
+
+### v0.3.10-fixed
+
+- Rewrote the `[Bot]Help` menu so it lists every command available today.
+- The check-in fortune is shown only once, on the first check-in; use `[Bot]运势` afterwards.
+- The chat-log page shows server messages and player messages together; each side can record everything or only keyword matches.
+- Fixed lost chat colour codes: `toMotd()` keeps vanilla colours and the web page renders them the way the game does.
+- The client installer now bundles SnowLuma.
 
 ### v0.3.10
 

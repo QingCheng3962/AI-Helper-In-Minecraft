@@ -250,6 +250,24 @@ class Controller:
         self.chat_log = ChatLogStore(max_entries=getattr(self.config.chatlog, 'maxEntries', 50000))
         self._photo.chat_log = self.chat_log
         self._photo.chat_title = getattr(self.config.chatlog, 'pageTitle', '服务器聊天记录')
+        # 网页上的「上传日志」：开关与大小上限实时读配置，GUI 改完立刻生效（不用重启）
+        self._photo.chat_upload_policy = lambda: (
+            bool(getattr(self.config.chatlog, 'enabled', True)
+                 and getattr(self.config.chatlog, 'allowUpload', True)),
+            int(getattr(self.config.chatlog, 'uploadMaxKb', 512)) * 1024,
+        )
+        # 上传审核：开启后玩家上传进待审队列，管理员在 /chat/studio 通过才入档
+        self._photo.chat_review_policy = lambda: (
+            bool(getattr(self.config.chatlog, 'enabled', True))
+            and bool(getattr(self.config.chatlog, 'reviewUpload', False))
+        )
+        # 服务器公告命中词（上传解析与 /chat/studio 说明页共用）
+        self._photo.chat_server_words_policy = lambda: list(
+            getattr(self.config.chatlog, 'serverKeywords', []) or [])
+        try:
+            self._photo.pending_store().max_files = 200
+        except Exception:  # noqa: BLE001
+            pass
         self._chat_dedupe: Dict[str, float] = {}
         # ---- 问答（聊天抢答）：SQLite 题库/记录 + 出题状态机 ----
         from .quiz import QuizStore, QuizEngine

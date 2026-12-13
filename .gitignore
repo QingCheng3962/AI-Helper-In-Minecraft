@@ -62,6 +62,11 @@ data.db-shm
 # 问答题库/记录（运行时数据）
 quiz.db
 quiz.db-*
-# ���߹������棨��ʱ��
+# 聊天记录归档与待审上传（含玩家日志，运行时数据，别提交）
+/chat/data/
+/chat/pending/
+# 损坏配置的自动备份（config.json.corrupt-<时间>.bak）
+config.json.corrupt-*
+# 离线构建缓存（本地验证用，别提交）
 mc-song-mod/.gradle-user/
 mc-song-mod/.userhome/

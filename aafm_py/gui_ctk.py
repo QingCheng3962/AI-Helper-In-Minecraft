@@ -268,9 +268,11 @@ class CtkApp:
         self.var_chatlog_enabled = ctk.BooleanVar(value=True)
         self.var_chatlog_base = ctk.StringVar(value='')
         self.var_chatlog_keywords = ctk.StringVar(value='')
-        self.var_chatlog_only = ctk.BooleanVar(value=True)
+        self.var_chatlog_only = ctk.BooleanVar(value=False)
         self.var_chatlog_server_keywords = ctk.StringVar(value='')
         self.var_chatlog_server_only = ctk.BooleanVar(value=False)
+        self.var_chatlog_upload = ctk.BooleanVar(value=True)
+        self.var_chatlog_review = ctk.BooleanVar(value=False)
         self._check(chatlog, '启用聊天记录（按天写入 chat/data/，网页实时查看）', self.var_chatlog_enabled)
         self._field(chatlog, '公网地址（空=本机）', self.var_chatlog_base, 360)
         ctk.CTkLabel(chatlog, text='玩家消息', text_color='#9ecbff').pack(anchor='w', padx=16, pady=(6, 0))
@@ -279,6 +281,10 @@ class CtkApp:
         ctk.CTkLabel(chatlog, text='服务器消息', text_color='#7ee787').pack(anchor='w', padx=16, pady=(6, 0))
         self._field(chatlog, '服务器消息关键词', self.var_chatlog_server_keywords, 360)
         self._check(chatlog, '服务器消息：仅记录包含关键词的消息（不开=全部记录）', self.var_chatlog_server_only)
+        self._check(chatlog, '允许玩家在网页上传日志补充聊天记录（关闭后网页隐藏上传按钮）',
+                    self.var_chatlog_upload)
+        self._check(chatlog, '开启上传审核：/chat/studio 通过后才入档（账号密码在 .env）',
+                    self.var_chatlog_review)
         chatlog_bar = ctk.CTkFrame(chatlog)
         chatlog_bar.pack(fill='x', padx=12, pady=4)
         ctk.CTkButton(chatlog_bar, text='保存聊天记录设置', width=150,
@@ -516,6 +522,8 @@ class CtkApp:
         cl.serverKeywords = [x.strip() for x in re.split(r'[,，\s]+',
                                                       self.var_chatlog_server_keywords.get() or '') if x.strip()]
         cl.serverKeywordOnly = bool(self.var_chatlog_server_only.get())
+        cl.allowUpload = bool(self.var_chatlog_upload.get())
+        cl.reviewUpload = bool(self.var_chatlog_review.get())
         # 兼容旧字段
         cl.keywords = list(cl.playerKeywords)
         cl.keywordOnly = cl.playerKeywordOnly
@@ -1364,6 +1372,8 @@ class CtkApp:
         self.var_chatlog_only.set(bool(getattr(cl_cfg, 'playerKeywordOnly', getattr(cl_cfg, 'keywordOnly', True))))
         self.var_chatlog_server_keywords.set('，'.join(getattr(cl_cfg, 'serverKeywords', []) or []))
         self.var_chatlog_server_only.set(bool(getattr(cl_cfg, 'serverKeywordOnly', False)))
+        self.var_chatlog_upload.set(bool(getattr(cl_cfg, 'allowUpload', True)))
+        self.var_chatlog_review.set(bool(getattr(cl_cfg, 'reviewUpload', False)))
         self._refresh_chatlog_info()
         # --- 数据存储 ---
         self._refresh_storage()

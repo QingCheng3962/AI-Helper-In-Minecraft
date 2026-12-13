@@ -24,6 +24,7 @@ import time
 import urllib.parse
 import uuid
 from collections import deque
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Deque, Dict, List, Optional
 
@@ -32,15 +33,237 @@ PHOTO_DIR = os.path.join(BASE_DIR, 'pic_http')
 PHOTO_PREFIX = '/pic_http/'
 _CHAT_DATE_RE = re.compile(r'\d{4}-\d{2}-\d{2}\Z')
 
+try:  # 包内导入（正常情况）
+    from . import chat_studio
+    from .chat_review import ChatPendingStore
+    from .envfile import load_env_file
+except ImportError:  # 直接当脚本/单文件跑时
+    import chat_studio  # type: ignore
+    from chat_review import ChatPendingStore  # type: ignore
+    from envfile import load_env_file  # type: ignore
+
 
 def valid_chat_date(value: str) -> bool:
     """``/chat`` 的 date 会进响应头文件名和磁盘路径，只放行 YYYY-MM-DD。"""
     return bool(_CHAT_DATE_RE.match(str(value or '').strip()))
 
 
+# ----------------------------------------------------------------------
+# 玩家上传日志：解析常见聊天日志格式
+# ----------------------------------------------------------------------
+_LINE_WITH_DATE = re.compile(
+    r'^\s*\[(?P<date>\d{4}-\d{2}-\d{2})[ T](?P<time>\d{1,2}:\d{2}(?::\d{2})?)\]\s*(?P<rest>\S.*)$')
+_LINE_WITH_TIME = re.compile(
+    r'^\s*\[(?P<time>\d{1,2}:\d{2}:\d{2})\]\s*(?P<rest>\S.*)$')
+_LINE_ANGLE = re.compile(r'^<(?P<name>[^<>]{1,24})>\s*(?P<text>.+)$')
+# 冒号/» 形式只认「看起来像 Java 玩家 ID」的名字（3-16 位字母数字下划线），
+# 否则「新题目: xxx」「余额: ¥1」这类系统提示会被误判成玩家发言。
+_LINE_COLON = re.compile(r'^(?P<name>[A-Za-z0-9_]{3,16})\s*[:：»]\s*(?P<text>.+)$')
+_LINE_TAG = re.compile(r'^\[(?P<tag>[^\]]{0,40})\]\s*:?\s*(?P<rest>.*)$')
+_COLOR_RE = re.compile(r'[§&][0-9a-fk-orA-FK-OR]')
+_LEAD_COLOR_RE = re.compile(r'^(?:[§&][0-9a-fk-orA-FK-OR])+')
+_INNER_PREFIX_RE = re.compile(
+    r'^(?:[§&][0-9a-fk-orA-FK-OR])*\[\d{1,2}:\d{2}(?::\d{2})?\]\s*(?:[§&][0-9a-fk-orA-FK-OR])*')
+_SERVER_NAMES = {'server', '服务器', '[server]', 'server thread'}
+# 服务器公告的「命中词」：出现这些前缀/词的聊天行算服务器消息（玩家发言不需要命中）
+DEFAULT_SERVER_HIT_WORDS = ('[权力宝石]', '[教育部]', '[Server]', '[+]', '[-]', 'joined')
+CHAT_UPLOAD_MAX_LINES = 5000
+CHAT_UPLOAD_LINE_MAX = 500
+
+
+def _clean_chat_text(text: str) -> str:
+    """剥掉客户端日志开头的装饰：[CHAT]、内嵌时间前缀（含其颜色码）、转义换行。
+
+    正文里的颜色码（§a 之类）保留，页面能原样上色。
+    """
+    out = str(text or '').replace('\\n', ' ').strip()
+    if '[CHAT]' in out:
+        out = out.split('[CHAT]', 1)[1].strip()
+    for _ in range(3):
+        before = out
+        out = _INNER_PREFIX_RE.sub('', out).strip()
+        if out == before:
+            break
+    return out
+
+
+def _chat_split_rest(rest: str, allow_colon: bool = True):
+    """把「<名字> 内容」/「名字: 内容」/「[Server] 内容」拆成 (kind, name, text)。"""
+    rest = str(rest or '').strip()
+    # 常见日志前缀：[Server]、[Server thread/INFO]:、[CHAT] —— 先剥掉
+    m = _LINE_TAG.match(rest)
+    if m:
+        tag = m.group('tag').strip()
+        inner = m.group('rest').strip()
+        low = tag.lower()
+        if '/' in tag or low in ('chat', 'info', 'warn'):
+            rest = inner            # 线程/级别标记，正文还在后面
+        elif low.startswith('server') or low in ('服务器',):
+            return 'server', '', inner
+        else:
+            rest = inner            # 其它前缀（[CHAT] 之类）也丢掉，别当名字
+    rest = _LEAD_COLOR_RE.sub('', rest).strip().lstrip(':：').strip()
+    if not rest:
+        return '', '', ''
+    m = _LINE_ANGLE.match(rest)
+    name, text = (m.group('name').strip(), m.group('text').strip()) if m else ('', '')
+    if not name and allow_colon:
+        m = _LINE_COLON.match(rest)
+        if m:
+            name, text = m.group('name').strip(), m.group('text').strip()
+    if not name:
+        for prefix in ('[Server]', '[server]', 'Server:', 'SERVER:'):
+            if rest.startswith(prefix):
+                return 'server', '', rest[len(prefix):].strip()
+        return '', '', ''
+    kind = 'server' if name.strip().lower() in _SERVER_NAMES else 'player'
+    return kind, ('' if kind == 'server' else name), text
+
+
+def _has_chat_content(text: str) -> bool:
+    return len(re.findall(r'[0-9A-Za-z\u4e00-\u9fff]', text or '')) >= 2
+
+
+def hits_server_word(text: str, words=None) -> bool:
+    """这条聊天是不是「服务器公告」：命中 [权力宝石]/[教育部]/[Server]/[+]/-/joined 之类。"""
+    low = str(text or '').lower()
+    for word in (DEFAULT_SERVER_HIT_WORDS if words is None else words):
+        word = str(word or '').strip().lower()
+        if word and word in low:
+            return True
+    return False
+
+
+def parse_chat_log(text: str, date_hint: str = '', max_lines: int = CHAT_UPLOAD_MAX_LINES,
+                   include_server: bool = False, server_words=None):
+    """把玩家上传的日志拆成 [{kind,player,text,t}]。
+
+    玩家发言：认得出名字就记，**不需要命中关键词**；
+    服务器公告：正文命中 ``server_words``（[权力宝石]/[教育部]/[Server]/[+]/[-]/joined）
+    才算，``include_server=True`` 时认不出名字的聊天行一律当广播。
+    跨零点的时间会按「第二天」归到对应日期。
+    """
+    from datetime import datetime
+    default_date = date_hint if valid_chat_date(date_hint) else datetime.now().strftime('%Y-%m-%d')
+    items = []
+    last_ts = None
+    for raw in (text or '').splitlines():
+        line = raw.strip('\ufeff\r\n')
+        if not line:
+            continue
+        m = _LINE_WITH_DATE.match(line) or _LINE_WITH_TIME.match(line)
+        if not m:
+            continue
+        day = m.groupdict().get('date') or default_date
+        has_date = valid_chat_date(m.groupdict().get('date') or '')
+        if not valid_chat_date(day):
+            day = default_date
+        clock = m.group('time')
+        if clock.count(':') == 1:
+            clock += ':00'
+        raw_rest = m.group('rest')
+        # 客户端日志的聊天行一定带 [CHAT]；带 [main/INFO] 这类线程/级别前缀又没 [CHAT]
+        # 的是普通日志（模组列表、显卡信息…），不能按聊天解析，更不能用「名字:」兜底。
+        is_chat_line = '[CHAT]' in raw_rest
+        tag_m = _LINE_TAG.match(raw_rest.strip())
+        thread_log = bool(tag_m) and '/' in tag_m.group('tag')
+        strict = thread_log and not is_chat_line
+        clean = _clean_chat_text(raw_rest)
+        kind, name, body = _chat_split_rest(clean, allow_colon=not strict)
+        if not body:
+            if strict or not _has_chat_content(clean):
+                continue
+            if include_server or hits_server_word(clean, server_words):
+                kind, name, body = 'server', '', clean
+            else:
+                continue
+        body = body[:CHAT_UPLOAD_LINE_MAX]
+        try:
+            ts = time.mktime(datetime.strptime('%s %s' % (day, clock), '%Y-%m-%d %H:%M:%S').timetuple())
+        except (TypeError, ValueError):
+            continue
+        # 跨午夜的日志：时间往回跳了一大截，说明进了第二天（当行自带日期的以它为准）
+        if not has_date and last_ts is not None and ts < last_ts - 6 * 3600:
+            ts += 86400
+        last_ts = ts
+        items.append({'kind': kind, 'player': name, 'text': body, 't': float(ts)})
+        if len(items) >= max_lines:
+            break
+    return items
+
+
+def parse_multipart(body: bytes, content_type: str) -> Dict[str, Any]:
+    """极简 multipart/form-data 解析（不用已废弃的 cgi 模块）。"""
+    out: Dict[str, Any] = {}
+    m = re.search(r'boundary="?([^";]+)"?', content_type or '')
+    if not m:
+        return out
+    delim = b'--' + m.group(1).encode('latin-1', 'replace')
+    for part in body.split(delim):
+        part = part.strip(b'\r\n')
+        if not part or part == b'--':
+            continue
+        try:
+            head, data = part.split(b'\r\n\r\n', 1)
+        except ValueError:
+            continue
+        headers = head.decode('utf-8', 'replace')
+        nm = re.search(r'name="([^"]*)"', headers)
+        if not nm:
+            continue
+        fn = re.search(r'filename="([^"]*)"', headers)
+        out[nm.group(1)] = {'filename': fn.group(1) if fn else '',
+                            'data': data.rstrip(b'\r\n')}
+    return out
+
+
+def decode_chat_text(data: bytes) -> str:
+    for enc in ('utf-8-sig', 'utf-8', 'gb18030'):
+        try:
+            return data.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return data.decode('utf-8', 'replace')
+
+
+def apply_chat_items(chat_store, items, tag: str = '上传'):
+    """把解析出的聊天按「天」写进记录（跨天的消息自动落到各自日期）。
+
+    返回 ``(added, skipped, days)``：``days`` 是 {日期: 新增条数}，页面用来提示。
+    """
+    added = skipped = 0
+    days: Dict[str, int] = {}
+    seen: Dict[str, set] = {}
+    for item in items or []:
+        try:
+            day = time.strftime('%Y-%m-%d', time.localtime(float(item['t'])))
+        except (KeyError, TypeError, ValueError, OSError):
+            continue
+        if day not in seen:
+            seen[day] = chat_store.signatures_for_date(day)
+        sig = (int(float(item.get('t') or 0)), str(item.get('kind') or ''),
+               str(item.get('player') or ''), str(item.get('text') or ''))
+        if sig in seen[day]:
+            skipped += 1
+            continue
+        seen[day].add(sig)
+        try:
+            saved = chat_store.record(item.get('kind') or 'player', item.get('player') or '',
+                                      item.get('text') or '', item['t'], tag=tag)
+        except Exception:  # noqa: BLE001
+            saved = None
+        if saved:
+            added += 1
+            days[day] = days.get(day, 0) + 1
+        else:
+            skipped += 1
+    return added, skipped, days
+
+
 MAX_EVENTS = 500
 MAX_IMAGES = 500
 SSE_MAX_SECONDS = 30 * 60
+CHAT_UPLOAD_MIN_INTERVAL = 15.0
 
 _EXT_BY_MAGIC = (
     (b'\x89PNG\r\n\x1a\n', '.png'),
@@ -258,19 +481,17 @@ h1{margin:0;font-size:22px;letter-spacing:.5px}
 .tools a{color:var(--acc);text-decoration:none;font-size:13px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}
 .tools a:hover{background:rgba(88,166,255,.12)}
 .tools .live{margin-left:auto;font-size:12px;color:var(--ok)}
-#list{display:flex;flex-direction:column;gap:8px}
-.boards{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
-.board-title{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:15px;color:#cfd6e6}
-.board-title span{font-size:11px;color:var(--dim);font-weight:400}
-.board-col{min-width:0}
-@media (max-width:860px){.boards{grid-template-columns:1fr}}
-.msg{background:var(--panel);border:1px solid var(--brd);border-radius:12px;padding:10px 12px;line-height:1.5;word-break:break-word;animation:in .18s ease-out}
-@keyframes in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.meta{font-size:12px;color:var(--dim);margin-bottom:3px;display:flex;gap:8px;align-items:center}
-.who{color:var(--acc);font-weight:600}
+#list{display:flex;flex-direction:column}
+.msg{display:flex;gap:10px;align-items:baseline;padding:6px 10px;border-radius:8px;line-height:1.62;
+  font-size:14.5px;word-break:break-word;animation:in .18s ease-out}
+.msg:nth-child(even){background:rgba(255,255,255,.02)}
+.msg:hover{background:rgba(120,150,255,.09)}
+@keyframes in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+.time{font-family:"Cascadia Mono",Consolas,"Courier New",monospace;font-size:11.5px;color:#6f7893;flex:0 0 auto}
+.who{color:var(--acc);font-weight:600;flex:0 0 auto;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who::after{content:":";color:#7f879b;font-weight:400}
 .kind-server .who{color:var(--ok)}
-.kind-server{background:rgba(126,231,135,.06)}
-.text{white-space:pre-wrap}
+.text{white-space:pre-wrap;color:#dde3ef;min-width:0;overflow-wrap:anywhere}
 .foot{margin-top:18px;text-align:center;color:var(--dim);font-size:12px}
 .scroll-btn{position:fixed;right:18px;bottom:18px;display:none;background:rgba(88,166,255,.9);color:#06121f;border:0;border-radius:999px;padding:10px 16px;font-weight:600;cursor:pointer;box-shadow:0 8px 24px -8px #000}
 """
@@ -322,11 +543,11 @@ _CHAT_JS = """
   }
   function add(m){
     var el=document.createElement('div');
-    el.className='msg kind-'+m.kind;
-    var who=m.kind==='server'?'服务器':m.player;
-    el.innerHTML='<div class="meta"><span class="who"></span><span class="time"></span></div><div class="text"></div>';
-    el.querySelector('.who').textContent=who||'未知';
+    el.className='msg kind-'+(m.kind||'player');
+    var who=m.kind==='server'?'Server':(m.player||'未知');
+    el.innerHTML='<span class="time"></span><span class="who"></span><span class="text"></span>';
     el.querySelector('.time').textContent=fmt(m.t);
+    el.querySelector('.who').textContent=who;
     el.querySelector('.text').innerHTML=mcHtml(m.text);
     list.appendChild(el);
   }
@@ -415,6 +636,33 @@ def _chat_esc(value) -> str:
     return _html.escape(str(value if value is not None else ''), quote=True)
 
 
+# ----------------------------------------------------------------------
+# 网页：/wiki（给玩家与服主看的使用百科，静态单页，改了文件自动生效）
+# ----------------------------------------------------------------------
+_WIKI_CACHE = {'mtime': None, 'body': b''}
+_WIKI_FALLBACK = ('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
+                  '<title>使用百科</title></head><body>'
+                  '<h1>使用百科</h1><p>wiki.html 缺失，请确认 aafm_py/wiki.html 存在。</p>'
+                  '</body></html>')
+
+
+def wiki_page_bytes() -> bytes:
+    """读取 aafm_py/wiki.html（按 mtime 缓存），供热加载与测试。"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'wiki.html')
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return _WIKI_FALLBACK.encode('utf-8')
+    if _WIKI_CACHE['mtime'] != mtime:
+        try:
+            with open(path, 'rb') as fh:
+                _WIKI_CACHE['body'] = fh.read()
+            _WIKI_CACHE['mtime'] = mtime
+        except OSError:
+            return _WIKI_FALLBACK.encode('utf-8')
+    return _WIKI_CACHE['body']
+
+
 _MC_COLORS = {
     '0': '#000000', '1': '#0000aa', '2': '#00aa00', '3': '#00aaaa',
     '4': '#aa0000', '5': '#aa00aa', '6': '#ffaa00', '7': '#aaaaaa',
@@ -471,7 +719,8 @@ def _mc_html(value) -> str:
 
 def _chat_msg_html(m) -> str:
     tag = str(m.get('tag') or '')
-    name = str(m.get('player') or '')
+    kind = str(m.get('kind') or 'player')
+    name = 'Server' if kind == 'server' else str(m.get('player') or '')
     try:
         from datetime import datetime
         when = datetime.fromtimestamp(float(m.get('t') or 0)).strftime('%H:%M:%S')
@@ -480,15 +729,95 @@ def _chat_msg_html(m) -> str:
     hue = 0
     for ch in (tag or name):
         hue = (hue * 31 + ord(ch)) & 0xFFFFFFFF
-    parts = ['<div class="msg" style="--h:%d">' % (hue % 360)]
+    parts = ['<div class="msg kind-%s" style="--h:%d">' % (_chat_esc(kind), hue % 360)]
     parts.append('<span class="time">%s</span>' % _chat_esc(when))
     if tag:
         parts.append('<span class="tag">%s</span>' % _chat_esc(tag))
     parts.append('<span class="name">%s</span>' % _chat_esc(name))
-    parts.append('<span class="sep">&raquo;</span>')
     parts.append('<span class="text">%s</span>' % _mc_html(m.get('text') or ''))
     parts.append('</div>')
     return ''.join(parts)
+
+
+def _chat_upload_button() -> str:
+    return ('<button type="button" class="upload-btn" data-chat-upload>上传日志</button>')
+
+
+def _chat_upload_dialog(date: str = '', max_kb: int = 2048) -> str:
+    """上传弹窗 + 提交脚本；date 为空表示按日志里的日期。"""
+    date_json = json.dumps(str(date or ''))
+    size_txt = ('%d MB' % (max_kb // 1024)) if max_kb >= 1024 and max_kb % 1024 == 0 \
+        else ('%.1f MB' % (max_kb / 1024.0))
+    return ("""
+<div class="up-mask" id="chatUpMask" hidden>
+  <div class="up-box" role="dialog" aria-modal="true" aria-label="上传我的聊天日志">
+    <h3>上传我的聊天日志</h3>
+    <p class="up-tip">单个文件最大 <b>__UP_MAX__</b>，支持 .txt / .log（UTF-8 或 GBK）。
+      只认带 <code>[时:分:秒]</code> 或 <code>[年-月-日 时:分:秒]</code> 的行，认不出的行会忽略；
+      玩家发言全部导入，服务器公告按命中词识别；跨零点的消息自动归到第二天；重复消息不会重复导入。</p>
+    <input type="file" id="chatUpFile" accept=".txt,.log,.jsonl,text/plain">
+    <div class="up-row"><button type="button" class="upload-btn" id="chatUpSend">开始上传</button>
+      <button type="button" class="up-cancel" id="chatUpCancel">取消</button></div>
+    <p class="up-msg" id="chatUpMsg"></p>
+  </div>
+</div>
+<style>
+.up-mask{position:fixed;inset:0;z-index:50;background:rgba(3,5,10,.72);display:flex;
+  align-items:center;justify-content:center;padding:20px}
+.up-mask[hidden]{display:none}
+.up-box{width:100%;max-width:520px;background:#0d1119;border:1px solid var(--panel-brd);
+  border-radius:16px;padding:20px 22px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.up-box h3{margin:0 0 8px;font-size:17px}
+.up-tip{margin:0 0 14px;font-size:12.5px;line-height:1.7;color:var(--dim)}
+.up-tip code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:5px}
+.up-box input[type=file]{width:100%;font-size:12.5px;color:var(--txt);
+  background:rgba(255,255,255,.05);border:1px solid var(--panel-brd);border-radius:9px;padding:9px 10px}
+.up-check{display:flex;gap:7px;align-items:flex-start;margin-top:11px;font-size:12.5px;
+  color:var(--dim);line-height:1.5;cursor:pointer}
+.up-check input{margin-top:3px;accent-color:#58a6ff}
+.up-row{display:flex;gap:10px;margin-top:14px}
+.up-cancel{background:none;border:1px solid var(--panel-brd);color:var(--dim);
+  border-radius:9px;padding:6px 14px;font-size:13px;cursor:pointer}
+.up-msg{margin:12px 0 0;font-size:12.5px;color:var(--dim);min-height:18px}
+.up-msg.bad{color:#ff7d7d}
+.up-msg.good{color:#7ee787}
+.upload-btn{background:rgba(88,166,255,.12);border:1px solid rgba(88,166,255,.35);
+  color:var(--acc);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;
+  font-family:inherit;line-height:1.5}
+.upload-btn:hover{background:rgba(88,166,255,.22)}
+#chatUpSend{font-size:13px;padding:7px 16px}
+</style>
+<script>(function(){
+  var mask=document.getElementById('chatUpMask'),file=document.getElementById('chatUpFile'),
+      send=document.getElementById('chatUpSend'),msg=document.getElementById('chatUpMsg');
+  if(!mask) return;
+  function show(t,cls){msg.textContent=t||'';msg.className='up-msg'+(cls?(' '+cls):'');}
+  document.querySelectorAll('[data-chat-upload]').forEach(function(b){
+    b.addEventListener('click',function(){mask.hidden=false;show('');});
+  });
+  document.getElementById('chatUpCancel').addEventListener('click',function(){mask.hidden=true;});
+  mask.addEventListener('click',function(e){if(e.target===mask)mask.hidden=true;});
+  send.addEventListener('click',function(){
+    if(!file.files||!file.files[0]){show('先选一个日志文件','bad');return;}
+    var fd=new FormData();fd.append('log',file.files[0]);fd.append('date',__UP_DATE__);
+    send.disabled=true;show('上传中…');
+    fetch('/chat/upload',{method:'POST',body:fd})
+      .then(function(r){return r.json().catch(function(){return {ok:false,msg:'服务器返回异常'};});})
+      .then(function(d){
+        send.disabled=false;
+        if(!d||!d.ok){show((d&&d.msg)||'上传失败','bad');return;}
+        if(d.pending){show(d.msg||'已提交审核','good');return;}
+        if(!d.added){show('没有解析到新消息（可能已经导入过了）','bad');return;}
+        var extra='';
+        if(d.skipped){extra+='，跳过重复 '+d.skipped+' 条';}
+        if(d.days&&d.days.length>1){extra+='（跨天已分到各自日期）';}
+        show('已导入 '+d.added+' 条'+extra,'good');
+        setTimeout(function(){location.reload();},1200);
+      })
+      .catch(function(){send.disabled=false;show('网络错误，上传失败','bad');});
+  });
+})();</script>
+""").replace('__UP_DATE__', date_json).replace('__UP_MAX__', size_txt)
 
 
 def _render_chat_template(title, subtitle, stats, messages) -> bytes:
@@ -500,7 +829,8 @@ def _render_chat_template(title, subtitle, stats, messages) -> bytes:
     return page.encode('utf-8')
 
 
-def build_chat_index_html(days, title='服务器聊天记录') -> bytes:
+def build_chat_index_html(days, title='服务器聊天记录', upload: bool = False,
+                          upload_max_kb: int = 2048) -> bytes:
     rows = []
     total = 0
     for day in days or []:
@@ -512,10 +842,13 @@ def build_chat_index_html(days, title='服务器聊天记录') -> bytes:
                     '<span class="n">%d 条消息</span>'
                     '<span class="arrow">&rsaquo;</span></a>'
                     % (_chat_esc(date), _chat_esc(date), count))
+    upload_btn = _chat_upload_button() if upload else ''
     if rows:
-        body = ('<div class="download-all"><a href="/chat/download" download>下载全部 HTML</a></div>'
+        body = ('<div class="download-all"><a href="/chat/download" download>下载全部 HTML</a>'
+                + upload_btn + '</div>'
                 '<div class="days">' + ''.join(rows) + '</div>'
-                '<style>.download-all{margin:8px 0}.download-all a{color:#58a6ff;text-decoration:none;'
+                '<style>.download-all{margin:8px 0;display:flex;gap:10px;align-items:center}'
+                '.download-all a{color:#58a6ff;text-decoration:none;'
                 'font-size:12px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}</style>'
                 '<style>.days{display:flex;flex-direction:column;gap:10px;margin-top:8px}'
                 '.day{display:flex;align-items:center;gap:14px;text-decoration:none;'
@@ -528,14 +861,19 @@ def build_chat_index_html(days, title='服务器聊天记录') -> bytes:
                 '.empty{color:var(--dim);text-align:center;padding:48px 12px;'
                 'border:1px dashed var(--panel-brd);border-radius:14px}</style>')
     else:
-        body = '<div class="empty">还没有聊天记录</div>'
+        body = ('<div class="empty">还没有聊天记录</div>' + upload_btn
+                + '<style>.empty{margin-bottom:12px}</style>')
     stats = ('<span class="stat"><b>%d</b> 天</span>'
              '<span class="stat"><b>%d</b> 条消息</span>' % (len(rows), total))
+    parts = [body]
+    if upload:
+        parts.append(_chat_upload_dialog('', upload_max_kb))
     return _render_chat_template(title, '服务器消息与玩家消息归档 · 点击日期查看当天完整记录',
-                                 stats, [body])
+                                 stats, parts)
 
 
-def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
+def build_chat_day_html(date, messages, title='服务器聊天记录', upload: bool = False,
+                        upload_max_kb: int = 2048) -> bytes:
     msgs = list(messages or [])
     players = []
     for m in msgs:
@@ -555,15 +893,18 @@ def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
     subtitle = '服务器消息与玩家消息合并显示 · ' + _chat_esc(date)
     bar = ('<div class="download-bar">'
            '<a href="/chat/download?date=%s" download>下载当天 HTML</a>'
+           '%s'
            '<a href="/chat">返回日期列表</a></div>'
-           '<style>.download-bar{display:flex;gap:10px;margin:0 10px 8px}'
+           '<style>.download-bar{display:flex;gap:10px;margin:0 10px 8px;align-items:center}'
            '.download-bar a{color:#58a6ff;text-decoration:none;font-size:12px;'
            'border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}</style>'
-           % _chat_esc(date))
+           % (_chat_esc(date), _chat_upload_button() if upload else ''))
     if msgs:
         body = [bar] + [_chat_msg_html(m) for m in msgs]
     else:
         body = [bar, '<div class="empty">当天没有消息</div>']
+    if upload:
+        body.append(_chat_upload_dialog(str(date), upload_max_kb))
     if msgs:
         import json as _json
         last_id = int(msgs[-1].get('id') or 0)
@@ -580,13 +921,13 @@ def build_chat_day_html(date, messages, title='服务器聊天记录') -> bytes:
                  'function style(){var s=[];if(color)s.push("color:"+color);if(bold)s.push("font-weight:700");if(italic)s.push("font-style:italic");if(under)s.push("text-decoration:underline");if(strike)s.push("text-decoration:line-through");return s.join(";");}'
                  'function flush(){if(!buf)return;var st=style();var q=String.fromCharCode(34);out+=st?("<span style="+q+st+q+">"+mcEsc(buf)+"</span>"):mcEsc(buf);buf="";}'
                  'var re=/[&\\u00a7]([0-9a-fk-or])/gi,m,last=0;while((m=re.exec(text))){buf+=text.slice(last,m.index);flush();var c=m[1].toLowerCase();if(colors[c]){color=colors[c];bold=italic=under=strike=false;}else if(c==="l")bold=true;else if(c==="o")italic=true;else if(c==="n")under=true;else if(c==="m")strike=true;else if(c==="r"){color="";bold=italic=under=strike=false;}last=re.lastIndex;}buf+=text.slice(last);flush();return out;}'
-                 'function add(m){var el=document.createElement("div");el.className="msg";'
+                 'function add(m){var el=document.createElement("div");el.className="msg kind-"+(m.kind||"player");'
                  'var h=0,src=String(m.tag||m.player||"");for(var i=0;i<src.length;i++){h=(h*31+src.charCodeAt(i))>>>0;}'
                  'el.style.setProperty("--h",String(h%%360));'
                  'var a=document.createElement("span");a.className="time";a.textContent=fmt(m.t);el.appendChild(a);'
                  'if(m.tag){var b=document.createElement("span");b.className="tag";b.textContent=m.tag;el.appendChild(b);}'
-                 'var c=document.createElement("span");c.className="name";c.textContent=m.player||"";el.appendChild(c);'
-                 'var d=document.createElement("span");d.className="sep";d.innerHTML="&raquo;";el.appendChild(d);'
+                 'var c=document.createElement("span");c.className="name";'
+                 'c.textContent=(m.kind==="server"?"Server":(m.player||"未知"));el.appendChild(c);'
                  'var e=document.createElement("span");e.className="text";e.innerHTML=mcHtml(m.text||"");el.appendChild(e);'
                  'list.appendChild(el);}'
                  'function poll(){if(busy)return;busy=true;'
@@ -655,7 +996,7 @@ class _PhotoHandler(BaseHTTPRequestHandler):
     def _cors(self) -> None:
         origin = self.photo.cors_origin or '*'
         self.send_header('Access-Control-Allow-Origin', origin)
-        self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS')
+        self.send_header('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
         self.send_header('Access-Control-Allow-Headers',
                          'Authorization, X-Token, X-Api-Token, Content-Type')
         self.send_header('Access-Control-Max-Age', '86400')
@@ -788,10 +1129,34 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_HEAD(self):  # noqa: N802
-        if self._path().startswith(PHOTO_PREFIX):
+        path = self._path()
+        if path.startswith(PHOTO_PREFIX):
             self._serve_file(head_only=True)
+        elif path in ('/wiki', '/wiki/', '/wiki.html'):
+            body = wiki_page_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self._cors()
+            self.end_headers()
         else:
             self.send_error(404, 'Not Found')
+
+    def do_POST(self):  # noqa: N802
+        path = self._path()
+        if path == '/chat/upload':
+            self._handle_chat_upload()
+            return
+        if path == '/chat/studio/login':
+            self._studio_login()
+            return
+        if path == '/chat/studio/logout':
+            self._studio_logout()
+            return
+        if path in ('/chat/studio/approve', '/chat/studio/reject'):
+            self._studio_action(path.rsplit('/', 1)[-1])
+            return
+        self.send_error(404, 'Not Found')
 
     def do_GET(self):  # noqa: N802
         path = self._path()
@@ -801,6 +1166,12 @@ class _PhotoHandler(BaseHTTPRequestHandler):
 
         if path in ('/chat', '/chat/'):
             self._serve_chat_page()
+            return
+        if path in ('/chat/studio', '/chat/studio/'):
+            self._studio_get()
+            return
+        if path in ('/wiki', '/wiki/', '/wiki.html'):
+            self._send_bytes(wiki_page_bytes(), 'text/html; charset=utf-8')
             return
         if path == '/chat/download':
             self._serve_chat_download('')
@@ -897,7 +1268,10 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
         store = getattr(self.photo, 'chat_log', None)
         days = store.dates() if store is not None else []
-        self._send_bytes(build_chat_index_html(days, title), 'text/html; charset=utf-8')
+        upload, max_bytes = self.photo.chat_upload_settings()
+        self._send_bytes(build_chat_index_html(days, title, upload=upload,
+                                               upload_max_kb=max_bytes // 1024),
+                         'text/html; charset=utf-8')
 
     def _serve_chat_day(self, date):
         date = str(date or '').strip()
@@ -907,7 +1281,10 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         store = getattr(self.photo, 'chat_log', None)
         messages = store.messages_for_date(date) if store is not None else []
         title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
-        self._send_bytes(build_chat_day_html(date, messages, title), 'text/html; charset=utf-8')
+        upload, max_bytes = self.photo.chat_upload_settings()
+        self._send_bytes(build_chat_day_html(date, messages, title, upload=upload,
+                                             upload_max_kb=max_bytes // 1024),
+                         'text/html; charset=utf-8')
 
     def _serve_chat_download(self, date: str = ''):
         title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')
@@ -963,12 +1340,247 @@ class _PhotoHandler(BaseHTTPRequestHandler):
             messages, last_id = [], 0
         self._json(200, {'ok': True, 'last_id': last_id, 'messages': messages})
 
+    def _handle_chat_upload(self):
+        """玩家上传日志补进聊天记录（POST /chat/upload，multipart 或裸文本）。"""
+        photo = self.photo
+        store = getattr(photo, 'chat_log', None)
+        if store is None:
+            self._json(503, {'ok': False, 'msg': '聊天记录未开启'})
+            return
+        enabled, max_bytes = photo.chat_upload_settings()
+        if not enabled:
+            self._json(403, {'ok': False, 'msg': '上传功能已关闭'})
+            return
+        ip = str(self.client_address[0]) if self.client_address else ''
+        if not photo.chat_upload_allowed(ip):
+            self._json(429, {'ok': False, 'msg': '上传太频繁，等一会儿再试'})
+            return
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except (TypeError, ValueError):
+            length = 0
+        if length <= 0:
+            self._json(400, {'ok': False, 'msg': '空请求'})
+            return
+        if length > max_bytes + 16384:
+            self._json(413, {'ok': False, 'msg': '文件太大（上限 %d KB）' % (max_bytes // 1024)})
+            return
+        try:
+            body = self.rfile.read(length)
+        except OSError:
+            return
+        ctype = str(self.headers.get('Content-Type') or '')
+        date_hint = str(self._param('date', '') or '').strip()
+        include_server = False
+        if 'multipart/form-data' in ctype:
+            form = parse_multipart(body, ctype)
+            raw = (form.get('log') or {}).get('data') or b''
+            extra_date = decode_chat_text((form.get('date') or {}).get('data') or b'').strip()
+            if extra_date:
+                date_hint = extra_date
+            flag = decode_chat_text((form.get('server') or {}).get('data') or b'').strip().lower()
+            include_server = flag in ('1', 'true', 'on', 'yes')
+        else:
+            raw = body
+        if not raw:
+            self._json(400, {'ok': False, 'msg': '没有收到文件'})
+            return
+        if len(raw) > max_bytes:
+            self._json(413, {'ok': False, 'msg': '文件太大（上限 %d KB）' % (max_bytes // 1024)})
+            return
+        items = parse_chat_log(decode_chat_text(raw), date_hint, include_server=include_server,
+                               server_words=photo.chat_server_words())
+        if not items:
+            self._json(200, {'ok': True, 'added': 0, 'skipped': 0,
+                             'msg': '没有识别到聊天行（要带 [时:分:秒] 或 [年-月-日 时:分:秒]）'})
+            return
+        if photo.chat_review_enabled():
+            # 审核模式：先入待审队列，管理员在 /chat/studio 通过后才写进记录
+            try:
+                pending = photo.pending_store()
+                record = pending.add(items, ip=ip,
+                                     filename=str(((form.get('log') or {}).get('filename')
+                                                   if 'multipart/form-data' in ctype else '') or ''),
+                                     date_hint=date_hint, include_server=include_server)
+            except Exception:  # noqa: BLE001
+                self._json(500, {'ok': False, 'msg': '提交审核失败，请稍后再试'})
+                return
+            self._json(200, {'ok': True, 'pending': True, 'pending_id': record.get('id'),
+                             'added': 0, 'skipped': 0,
+                             'msg': '已提交审核（%d 条），管理员通过后才会出现在记录里' % len(items)})
+            return
+        added, skipped, days = apply_chat_items(store, items)
+        self._json(200, {'ok': True, 'added': added, 'skipped': skipped,
+                         'days': sorted(days.items())})
+
     def _serve_pic_page(self):
         try:
             items = self.photo.pic_items()
         except Exception:  # noqa: BLE001
             items = []
         self._send_bytes(build_pic_html(items), 'text/html; charset=utf-8')
+
+    # -------------------------- /chat/studio（上传审核） --------------------------
+    def _read_form(self) -> Dict[str, str]:
+        """读 application/x-www-form-urlencoded 表单（带体积上限，防止被塞大包）。"""
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except (TypeError, ValueError):
+            length = 0
+        if length <= 0 or length > 64 * 1024:
+            return {}
+        try:
+            raw = self.rfile.read(length)
+        except OSError:
+            return {}
+        out: Dict[str, str] = {}
+        try:
+            pairs = urllib.parse.parse_qs(decode_chat_text(raw), keep_blank_values=True)
+        except Exception:  # noqa: BLE001
+            return {}
+        for key, values in pairs.items():
+            out[str(key)] = values[0] if values else ''
+        return out
+
+    def _studio_cookie(self) -> str:
+        raw = self.headers.get('Cookie') or ''
+        if not raw:
+            return ''
+        jar = SimpleCookie()
+        try:
+            jar.load(raw)
+        except Exception:  # noqa: BLE001
+            return ''
+        morsel = jar.get(chat_studio.SESSION_COOKIE)
+        return morsel.value if morsel else ''
+
+    def _studio_auth(self):
+        """服务端校验登录态；通过返回 (user, secret, cookie)，否则 None。"""
+        user, password, secret = self.photo.studio_settings()
+        if not (user and password and secret):
+            return None
+        cookie = self._studio_cookie()
+        if not chat_studio.session_valid(cookie, user, secret):
+            return None
+        return user, secret, cookie
+
+    def _redirect(self, location: str, cookie: Optional[str] = None) -> None:
+        self.send_response(303)
+        self.send_header('Location', location)
+        self.send_header('Content-Length', '0')
+        self.send_header('Cache-Control', 'no-store')
+        if cookie is not None:
+            self.send_header('Set-Cookie', cookie)
+        self.end_headers()
+
+    def _studio_flash(self, message: str, kind: str = 'good') -> None:
+        self._redirect('/chat/studio?msg=%s&kind=%s'
+                       % (urllib.parse.quote(str(message or '')), urllib.parse.quote(kind)))
+
+    def _studio_get(self):
+        photo = self.photo
+        if not photo.studio_configured():
+            self._send_bytes(chat_studio.disabled_page(), 'text/html; charset=utf-8', 503)
+            return
+        auth = self._studio_auth()
+        if not auth:
+            self._send_bytes(chat_studio.login_page(), 'text/html; charset=utf-8')
+            return
+        user, secret, cookie = auth
+        try:
+            pending = photo.pending_store().entries()
+        except Exception:  # noqa: BLE001
+            pending = []
+        store = getattr(photo, 'chat_log', None)
+        try:
+            stats = store.stats() if store is not None else {}
+        except Exception:  # noqa: BLE001
+            stats = {}
+        upload_on = photo.chat_upload_settings()[0]
+        page = chat_studio.dashboard_page(
+            pending, photo.chat_review_enabled(), upload_on,
+            chat_studio.csrf_token(cookie, secret),
+            self._param('msg', ''), self._param('kind', 'info'), stats)
+        self._send_bytes(page, 'text/html; charset=utf-8')
+
+    def _studio_login(self):
+        photo = self.photo
+        if not photo.studio_configured():
+            self._send_bytes(chat_studio.disabled_page(), 'text/html; charset=utf-8', 503)
+            return
+        ip = str(self.client_address[0]) if self.client_address else ''
+        if photo.studio_login_blocked(ip):
+            self._send_bytes(chat_studio.login_page('失败次数太多，过一会儿再试'),
+                             'text/html; charset=utf-8', 429)
+            return
+        form = self._read_form()
+        user, password, secret = photo.studio_settings()
+        if not chat_studio.check_login(form.get('user', ''), form.get('password', ''),
+                                       user, password):
+            photo.studio_login_failed(ip)
+            self._send_bytes(chat_studio.login_page('用户名或密码不对'),
+                             'text/html; charset=utf-8', 401)
+            return
+        photo.studio_login_reset(ip)
+        token = chat_studio.session_token(user, secret)
+        cookie = ('%s=%s; Path=/chat/studio; HttpOnly; SameSite=Lax; Max-Age=%d'
+                  % (chat_studio.SESSION_COOKIE, token, chat_studio.SESSION_TTL))
+        self._redirect('/chat/studio', cookie)
+
+    def _studio_logout(self):
+        auth = self._studio_auth()
+        if auth:
+            user, secret, cookie = auth
+            form = self._read_form()
+            if not chat_studio.csrf_ok(form.get('csrf', ''), cookie, secret):
+                self._send_bytes(chat_studio.result_page('操作被拒绝', '表单令牌无效', ok=False),
+                                 'text/html; charset=utf-8', 403)
+                return
+        self._redirect('/chat/studio',
+                       '%s=; Path=/chat/studio; HttpOnly; SameSite=Lax; Max-Age=0'
+                       % chat_studio.SESSION_COOKIE)
+
+    def _studio_action(self, action: str):
+        """approve=通过并入库，reject=拒绝并删除。校验全在后端。"""
+        auth = self._studio_auth()
+        if not auth:
+            self._send_bytes(chat_studio.login_page('请先登录'), 'text/html; charset=utf-8', 401)
+            return
+        user, secret, cookie = auth
+        form = self._read_form()
+        if not chat_studio.csrf_ok(form.get('csrf', ''), cookie, secret):
+            self._send_bytes(chat_studio.result_page('操作被拒绝', '表单令牌无效，请回管理页重试',
+                                                     ok=False),
+                             'text/html; charset=utf-8', 403)
+            return
+        try:
+            pending = self.photo.pending_store()
+        except Exception:  # noqa: BLE001
+            self._send_bytes(chat_studio.result_page('操作失败', '待审队列不可用', ok=False),
+                             'text/html; charset=utf-8', 500)
+            return
+        pending_id = form.get('id', '')
+        record = pending.get(pending_id)
+        if record is None:
+            self._studio_flash('这条上传不存在或已处理', 'bad')
+            return
+        items = record.get('items') or []
+        if action == 'reject':
+            pending.delete(pending_id)
+            self._studio_flash('已拒绝，%d 条消息未写入记录' % len(items))
+            return
+        store = getattr(self.photo, 'chat_log', None)
+        if store is None:
+            self._studio_flash('聊天记录未开启，无法入库', 'bad')
+            return
+        added, skipped, days = apply_chat_items(store, items)
+        pending.delete(pending_id)
+        msg = '已通过并入库 %d 条' % added
+        if skipped:
+            msg += '，跳过重复 %d 条' % skipped
+        if days:
+            msg += '（' + '，'.join('%s %d 条' % (d, c) for d, c in sorted(days.items())) + '）'
+        self._studio_flash(msg)
 
     def _serve_pic_file(self, rest: str):
         name = self.photo.pic_name_by_number(rest)
@@ -1013,6 +1625,25 @@ class PhotoServer:
         #: 聊天记录存储（由 Controller 注入；None = 不记录）
         self.chat_log = None
         self.chat_title = '服务器聊天记录'
+        #: 玩家上传日志（默认开；Controller 用 chat_upload_policy 实时读取配置）
+        self.chat_upload_enabled = True
+        self.chat_upload_max_bytes = 2 * 1024 * 1024
+        self.chat_upload_policy = None
+        #: 上传审核（Controller 用 chat_review_policy 实时读配置；开启后进待审队列）
+        self.chat_review_policy = None
+        #: 服务器公告命中词（Controller 用 chat_server_words_policy 实时读配置）
+        self.chat_server_words_policy = None
+        #: 待审队列（首次用到时按 chat/pending 建）
+        self._pending_store = None
+        self._pending_lock = threading.Lock()
+        #: .env（管理页账号密码）与登录失败限速
+        self.env_path = os.path.join(BASE_DIR, '.env')
+        self.studio_credentials_override = None
+        self._env_cache = {'mtime': None, 'loaded': False, 'data': {}}
+        self._studio_lock = threading.Lock()
+        self._studio_fails: Dict[str, List[float]] = {}
+        self._upload_lock = threading.Lock()
+        self._upload_last: Dict[str, float] = {}
         #: 图片序号（/pic/picNumber.ext）
         self._pic_numbers: Dict[int, str] = {}
         self._pic_seq = 0
@@ -1023,6 +1654,115 @@ class PhotoServer:
     @property
     def running(self) -> bool:
         return self._httpd is not None
+
+    def chat_upload_settings(self):
+        """返回 (是否允许上传, 单文件字节上限)；policy 由 Controller 绑定到配置，改开关即时生效。"""
+        policy = self.chat_upload_policy
+        if callable(policy):
+            try:
+                enabled, max_bytes = policy()
+            except Exception:  # noqa: BLE001
+                return False, int(self.chat_upload_max_bytes)
+            try:
+                limit = max(16 * 1024, int(max_bytes))
+            except (TypeError, ValueError):
+                limit = int(self.chat_upload_max_bytes)
+            return bool(enabled), limit
+        return bool(self.chat_upload_enabled), int(self.chat_upload_max_bytes)
+
+    def chat_upload_allowed(self, ip: str) -> bool:
+        """同一 IP 两次上传至少隔 CHAT_UPLOAD_MIN_INTERVAL 秒。"""
+        now = time.time()
+        with self._upload_lock:
+            last = self._upload_last.get(ip, 0.0)
+            if now - last < CHAT_UPLOAD_MIN_INTERVAL:
+                return False
+            self._upload_last[ip] = now
+            if len(self._upload_last) > 2048:
+                cutoff = now - 3600
+                self._upload_last = {k: v for k, v in self._upload_last.items() if v >= cutoff}
+            return True
+
+    # ------------------------------------------------------------------
+    # 上传审核 / /chat/studio
+    # ------------------------------------------------------------------
+    def chat_review_enabled(self) -> bool:
+        """是否开启上传审核（policy 由 Controller 绑定到 config.chatlog.reviewUpload）。"""
+        policy = self.chat_review_policy
+        if callable(policy):
+            try:
+                return bool(policy())
+            except Exception:  # noqa: BLE001
+                return False
+        return False
+
+    def chat_server_words(self) -> List[str]:
+        """服务器公告命中词（config.chatlog.serverKeywords），改配置即时生效。"""
+        policy = self.chat_server_words_policy
+        if callable(policy):
+            try:
+                words = [str(x).strip() for x in (policy() or []) if str(x).strip()]
+            except Exception:  # noqa: BLE001
+                words = []
+            if words:
+                return words
+        return list(DEFAULT_SERVER_HIT_WORDS)
+
+    def pending_store(self) -> 'ChatPendingStore':
+        with self._pending_lock:
+            if self._pending_store is None:
+                self._pending_store = ChatPendingStore()
+            return self._pending_store
+
+    def _env(self) -> Dict[str, str]:
+        """读 .env（按 mtime 缓存；文件删了就当空）。"""
+        try:
+            mtime = os.path.getmtime(self.env_path)
+        except OSError:
+            mtime = None
+        cache = self._env_cache
+        if not cache['loaded'] or cache['mtime'] != mtime:
+            cache['data'] = load_env_file(self.env_path) if mtime is not None else {}
+            cache['mtime'] = mtime
+            cache['loaded'] = True
+        return cache['data']
+
+    def studio_settings(self):
+        """返回 (用户名, 密码, 会话密钥)；都来自 .env，缺密码=未启用。"""
+        override = self.studio_credentials_override
+        if override:
+            user, password = str(override[0] or ''), str(override[1] or '')
+            secret = str(override[2] if len(override) > 2 else '') or ''
+            if not secret and password:
+                import hashlib
+                secret = hashlib.sha256(('aafm-studio|' + password).encode('utf-8')).hexdigest()
+            return user, password, secret
+        return chat_studio.studio_settings(self._env())
+
+    def studio_configured(self) -> bool:
+        user, password, secret = self.studio_settings()
+        return bool(user and password and secret)
+
+    def studio_login_blocked(self, ip: str) -> bool:
+        """同一 IP 10 分钟内失败 5 次就锁一会儿（防爆破）。"""
+        now = time.time()
+        with self._studio_lock:
+            fails = [t for t in self._studio_fails.get(ip, []) if now - t < 600]
+            self._studio_fails[ip] = fails
+            return len(fails) >= 5
+
+    def studio_login_failed(self, ip: str) -> None:
+        with self._studio_lock:
+            self._studio_fails.setdefault(ip, []).append(time.time())
+            if len(self._studio_fails) > 1024:
+                now = time.time()
+                self._studio_fails = {k: [t for t in v if now - t < 600]
+                                      for k, v in self._studio_fails.items()}
+                self._studio_fails = {k: v for k, v in self._studio_fails.items() if v}
+
+    def studio_login_reset(self, ip: str) -> None:
+        with self._studio_lock:
+            self._studio_fails.pop(ip, None)
 
     def start(self, host: str = '0.0.0.0', port: int = 8765,
               token: str = '', public_base: str = '',

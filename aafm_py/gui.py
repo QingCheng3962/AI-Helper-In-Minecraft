@@ -974,7 +974,7 @@ class AiPlayerGUI:
         self.var_chatlog_keywords = tk.StringVar(value='')
         ttk.Entry(cl_kw, textvariable=self.var_chatlog_keywords).pack(
             side='left', fill='x', expand=True, padx=4)
-        self.var_chatlog_only = tk.BooleanVar(value=True)
+        self.var_chatlog_only = tk.BooleanVar(value=False)
         ttk.Checkbutton(cl_kw, text='玩家消息仅记录含关键词的聊天',
                         variable=self.var_chatlog_only).pack(side='left', padx=4)
         cl_kw2 = ttk.Frame(chatlog)
@@ -986,6 +986,20 @@ class AiPlayerGUI:
         self.var_chatlog_server_only = tk.BooleanVar(value=False)
         ttk.Checkbutton(cl_kw2, text='服务器消息仅记录含关键词的消息',
                         variable=self.var_chatlog_server_only).pack(side='left', padx=4)
+        cl_up = ttk.Frame(chatlog)
+        cl_up.pack(fill='x', pady=(2, 0))
+        self.var_chatlog_upload = tk.BooleanVar(value=True)
+        ttk.Checkbutton(cl_up, text='允许玩家在网页上传日志补充聊天记录',
+                        variable=self.var_chatlog_upload).pack(side='left', padx=4)
+        ttk.Label(cl_up, text='（关闭后网页隐藏「上传日志」按钮）',
+                  foreground='#888888').pack(side='left', padx=2)
+        cl_rev = ttk.Frame(chatlog)
+        cl_rev.pack(fill='x', pady=(2, 0))
+        self.var_chatlog_review = tk.BooleanVar(value=False)
+        ttk.Checkbutton(cl_rev, text='开启上传审核（/chat/studio 通过后才入档）',
+                        variable=self.var_chatlog_review).pack(side='left', padx=4)
+        ttk.Label(cl_rev, text='（账号密码在项目根目录 .env：STUDIO_USER / STUDIO_PASSWORD）',
+                  foreground='#888888').pack(side='left', padx=2)
         cl_bar = ttk.Frame(chatlog)
         cl_bar.pack(fill='x', pady=(6, 0))
         ttk.Button(cl_bar, text='保存聊天记录设置', command=self._on_save_chatlog).pack(
@@ -1513,6 +1527,8 @@ class AiPlayerGUI:
         cl.serverKeywords = [x.strip() for x in re.split(r'[,，\s]+',
                                                       self.var_chatlog_server_keywords.get() or '') if x.strip()]
         cl.serverKeywordOnly = bool(self.var_chatlog_server_only.get())
+        cl.allowUpload = bool(self.var_chatlog_upload.get())
+        cl.reviewUpload = bool(self.var_chatlog_review.get())
         cl.keywords = list(cl.playerKeywords)
         cl.keywordOnly = cl.playerKeywordOnly
         cl.validate()
@@ -2854,6 +2870,8 @@ class AiPlayerGUI:
         self.var_chatlog_only.set(bool(getattr(cl_cfg, 'playerKeywordOnly', getattr(cl_cfg, 'keywordOnly', True))))
         self.var_chatlog_server_keywords.set('，'.join(getattr(cl_cfg, 'serverKeywords', []) or []))
         self.var_chatlog_server_only.set(bool(getattr(cl_cfg, 'serverKeywordOnly', False)))
+        self.var_chatlog_upload.set(bool(getattr(cl_cfg, 'allowUpload', True)))
+        self.var_chatlog_review.set(bool(getattr(cl_cfg, 'reviewUpload', False)))
         self._refresh_chatlog_info()
         self.var_qa_correct.set(qa_cfg.correctMessage)
         self.var_qa_timeoutmsg.set(qa_cfg.timeoutMessage)

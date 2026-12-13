@@ -2,7 +2,7 @@
 
 # AI Helper In Minecraft
 
-**Current version: v0.4.0** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
+**Current version: v0.4.1** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
 
 A "client-less" Minecraft AI player: it never opens the game itself. A GUI drives a mineflayer engine to join a server, and a large language model powers the in-game chat behaviour.
 
@@ -38,7 +38,16 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 
 ## Changelog
 
-> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **Only the two latest releases are kept here** (v0.4.0 and v0.3.10-fixed); everything from v0.3.10 back to v0.1.0 lives in [docs/更新日志_EN.md](docs/更新日志_EN.md) (Chinese: [docs/更新日志.md](docs/更新日志.md)). Historical labels were rewritten as `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2` (the last two are display-only, not valid SemVer; old tags and published releases stay untouched).
+> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **Only the two latest releases are kept here** (v0.4.1 and v0.4.0); everything from v0.3.10-fixed back to v0.1.0 lives in [docs/更新日志_EN.md](docs/更新日志_EN.md) (Chinese: [docs/更新日志.md](docs/更新日志.md)). Historical labels were rewritten as `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2` (the last two are display-only, not valid SemVer; old tags and published releases stay untouched).
+
+### v0.4.1
+
+- **Server announcements are recognised by hit words**: the defaults are now `[权力宝石]` / `[教育部]` / `[Server]` / `[+]` / `[-]` / `joined` (editable in the chat-log tab). A hit classifies the line as `Server`; player messages are **always recorded** and no longer need a keyword.
+- **Cross-midnight messages land on the right day**: when an uploaded log jumps from 23:59 to 00:0x, the messages go to the next day, so the single-day and archive pages each show their own slice.
+- **Upload review + the `/chat/studio` admin page**: the GUI gains an "Enable upload review" switch. With it on, player uploads only enter a pending queue (`chat/pending/`); the admin opens `/chat/studio`, checks the count / dates / players / first lines, then **Approve (write to the log)** or **Reject**. With it off, uploads still go straight in.
+- **Credentials live in `.env`**: `STUDIO_USER` / `STUDIO_PASSWORD` (optionally `STUDIO_SECRET` for the session signing key); edits apply on the next request, no restart. The session is an HttpOnly signed cookie, every form carries a server-issued CSRF token, and an IP with 5 failures in 10 minutes is locked out — **all checks run in the Python backend; the front-end JS does none**, so editing the page cannot bypass them.
+- **Fabric client log parsing fixed**: only lines containing `[CHAT]` count as chat, so `Sodium:`, `Homepage: https://…` and `Created: …-atlas` are no longer misread as player messages.
+- Tests: 233 Python tests pass (7 new ones cover server hit words, custom hit words, cross-day placement, approve/reject and CSRF / unauthorised access).
 
 ### v0.4.0
 
@@ -49,14 +58,6 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 - **Failures never block startup**: if the MySQL probe fails, this run falls back to local SQLite and the reason is logged.
 - **P0–P2 audit fixes**: the `chatlog` / `qa` config sections are read back after saving (they used to reset on restart); clearing the chat keywords no longer refills them with defaults; the port-scanner thread no longer raises `NameError`; multiple-choice answers stored as an array (e.g. `["B"]`) are scored correctly; the `date` parameter of `/chat`, `/chat/download` and `/chat/data` is validated; dead code and a duplicated Node-side `end` report were removed.
 - Dependencies: optional `pymysql` (MySQL mode only, now in `requirements.txt` and the installer runtime); new `tests/test_dbbackend.py` (24 tests) plus storage config tests — 215 Python and 58 Node tests pass.
-
-### v0.3.10-fixed
-
-- Rewrote the `[Bot]Help` menu so it lists every command available today.
-- The check-in fortune is shown only once, on the first check-in; use `[Bot]运势` afterwards.
-- The chat-log page shows server messages and player messages together; each side can record everything or only keyword matches.
-- Fixed lost chat colour codes: `toMotd()` keeps vanilla colours and the web page renders them the way the game does.
-- The client installer now bundles SnowLuma.
 
 ## Project Layout
 
