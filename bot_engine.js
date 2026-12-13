@@ -416,6 +416,31 @@ function handleBookControl(cmd) {
 }
 
 
+async function handleBookStock(cmd) {
+    if (!spawnDone) {
+        emitEvent({ event: 'bookStock', ok: false, message: '尚未进入服务器，读不到背包。', reqId: cmd.reqId || 0 });
+        return;
+    }
+    try {
+        const scan = bookwriter.scanBooks(bot, null);
+        const pagesPerBook = parseInt(cmd.pagesPerBook, 10) > 0 ? parseInt(cmd.pagesPerBook, 10) : 100;
+        emitEvent({
+            event: 'bookStock',
+            ok: true,
+            blank: scan.blank.length,
+            filled: scan.filled.length,
+            pagesPerBook,
+            reqId: cmd.reqId || 0,
+            message: `背包里空白书与笔 ${scan.blank.length} 本`
+                + (scan.filled.length ? `，已写过 ${scan.filled.length} 本（会跳过）` : '')
+                + `；每本 ${pagesPerBook} 页，足够写 ${scan.blank.length * pagesPerBook} 页。`
+        });
+    } catch (e) {
+        const msg = (e && e.message) ? e.message : String(e);
+        emitEvent({ event: 'bookStock', ok: false, message: '读取背包失败：' + msg, reqId: cmd.reqId || 0 });
+    }
+}
+
 async function handleClearBook() {
     if (!spawnDone) {
         emitEvent({ event: 'bookResult', ok: false, message: '尚未进入服务器，无法清空书与笔。' });
@@ -776,6 +801,10 @@ function handleCommand(cmd) {
             break;
         case 'bookControl':
             handleBookControl(cmd);
+            break;
+        case 'bookStock':
+            handleBookStock(cmd).catch((e) => logError(
+                'bookStock: ' + (e && e.message ? e.message : e)));
             break;
         case 'clearBook':
             handleClearBook().catch((e) => logError(

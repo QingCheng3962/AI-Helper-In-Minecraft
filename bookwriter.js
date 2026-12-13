@@ -29,17 +29,78 @@ function gameIsCreative(bot) {
     return !!(bot && bot.game && bot.game.gameMode === 'creative');
 }
 
-function findBookSlot(bot, exclude) {
-    const id = writableBookId(bot);
-    if (id == null || !bot.inventory) return -1;
-    for (let i = 9; i <= 44; i++) {
-        if (exclude && exclude.has(i)) continue;
-        const it = bot.inventory.slots[i];
-        if (it && it.type === id) return i;
+// --- Book content inspection ------------------------------------------------
+// A writable book that already holds text was written by an earlier run (or by
+// hand). Writing into it again would overwrite the previous volume, so those
+// must never be handed out as "blank books".
+
+function pageTextOf(value) {
+    if (typeof value === 'string') return value;
+    if (!value || typeof value !== 'object') {
+        try {
+            return componentText(unwrapNbt(value));
+        } catch (e) {
+            return '';
+        }
     }
-    const off = bot.inventory.slots[45];
-    if (off && off.type === id && !(exclude && exclude.has(45))) return 45;
-    return -1;
+    if (typeof value.content === 'string') return value.content;
+    if (typeof value.content !== 'undefined') {
+        try {
+            return componentText(unwrapNbt(value.content));
+        } catch (e) {
+            return '';
+        }
+    }
+    try {
+        return componentText(unwrapNbt(value));
+    } catch (e) {
+        return '';
+    }
+}
+
+/** Pages stored in a book and quill item, or null when it cannot be read. */
+function writableBookPages(bot, item) {
+    try {
+        const id = writableBookId(bot);
+        if (id == null || !item || item.type !== id) return null;
+        if (bot.supportFeature('itemsWithComponents')) {
+            const name = 'writable_book_content';
+            const component = (item.componentMap && (item.componentMap.get(name) || item.componentMap.get('minecraft:' + name)))
+                || (item.components || []).find((c) => c.type === name || c.type === 'minecraft:' + name);
+            if (!component) return [];
+            const data = component.data || {};
+            return (data.pages || []).map((p) => pageTextOf(p));
+        }
+        const data = unwrapNbt(item.nbt);
+        if (!data || data.pages == null) return [];
+        return (data.pages || []).map((p) => (typeof p === 'string' ? p : pageTextOf(p)));
+    } catch (e) {
+        return null;
+    }
+}
+
+/** Blank (never written) book and quill slots, and the already-written ones. */
+function scanBooks(bot, exclude) {
+    const id = writableBookId(bot);
+    const result = { blank: [], filled: [] };
+    if (id == null || !bot.inventory) return result;
+    const slots = [];
+    for (let i = 9; i <= 44; i++) slots.push(i);
+    if (!bot.supportFeature('doesntHaveOffHandSlot')) slots.push(45);
+    for (const slot of slots) {
+        if (exclude && exclude.has(slot)) continue;
+        const item = bot.inventory.slots[slot];
+        if (!item || item.type !== id) continue;
+        const pages = writableBookPages(bot, item);
+        if (pages && pages.length) result.filled.push(slot);
+        else result.blank.push(slot);
+    }
+    return result;
+}
+
+function findBookSlot(bot, exclude) {
+    const scan = scanBooks(bot, exclude);
+    return scan.blank.length ? scan.blank[0] : -1;
 }
 
 async function createBookInCreative(bot) {
@@ -238,16 +299,62 @@ async function setBookNbtInCreative(bot, pages, title) {
     }
 }
 
-async function dropHeldBook(bot, logger) {
-    try {
-        const held = bot.heldItem;
-        if (held) {
-            await bot.tossStack(held);
-            await sleep(250);
+async function tossByPacket(bot, slot) {
+    // Raw vanilla "drop item stack" action: works even when clickWindow is
+    // filtered by an anti-cheat or the client never opened a window.
+    if (!bot._client || typeof bot._client.write !== 'function') return false;
+    bot._client.write('block_dig', {
+        status: 4, location: { x: 0, y: 0, z: 0 }, face: 0, sequence: 0
+    });
+    return true;
+}
+
+/**
+ * Drop the book that was just written. Returns true once the slot is empty.
+ *
+ * Several servers/anti-cheats ignore `window_click`, which is what
+ * `bot.tossStack` uses, so the drop silently did nothing and books piled up.
+ * Here we verify the slot after every attempt and fall back to the raw
+ * `block_dig` drop packet.
+ */
+async function dropBook(bot, slot, logger, label) {
+    const id = writableBookId(bot);
+    const slotHasItem = () => {
+        const it = bot.inventory && bot.inventory.slots[slot];
+        return !!(it && it.count > 0);
+    };
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        const item = (bot.inventory && bot.inventory.slots[slot]) || bot.heldItem;
+        if (!item) return true;
+        try {
+            if (attempt === 1 && typeof bot.tossStack === 'function') {
+                if (item.slot == null) {
+                    try { item.slot = slot; } catch (e) { /* 只读对象：退回 toss */ }
+                }
+                await bot.tossStack(item);
+            } else if (attempt === 2 && typeof bot.toss === 'function') {
+                await bot.toss(item.type, null, item.count || 1);
+            } else {
+                await tossByPacket(bot, slot);
+            }
+        } catch (e) {
+            logger.error(`丢出${label}失败（第 ${attempt} 次）: ` + (e && e.message ? e.message : e));
         }
-    } catch (e) {
-        logger.error('丢出书与笔失败: ' + (e && e.message ? e.message : e));
+        await sleep(400);
+        if (!slotHasItem()) {
+            logger.log('info', `已丢出${label}。`);
+            return true;
+        }
+        if (id != null) {
+            const left = bot.inventory && bot.inventory.slots[slot];
+            if (!left || left.type !== id) return true; // 换成了别的东西，说明书已经出去了
+        }
     }
+    if (slotHasItem()) {
+        logger.log('warn', `丢出${label}失败：槽位 ${slot} 里还是书，服务器可能拦截了丢弃动作。`);
+        return false;
+    }
+    return true;
 }
 
 // --- Clear a book and quill -------------------------------------------------
@@ -394,10 +501,25 @@ async function writeBooks(bot, opts, logger, sendChat) {
     const totalBooks = Math.ceil(remaining / perBook);
     logger.log('info', `准备写入书与笔：从第 ${startPage + 1} 页开始，共 ${pages.length} 页，本次 ${totalBooks} 本。`);
     logger.log('info', `书与笔：版本 ${bot.version || '?'}，游戏模式 ${(bot.game && bot.game.gameMode) || '?'}，${signBook ? '签名为成书' : '保持书与笔'}。`);
+
+    // Pre-flight stock check: how many blank books are there, and are some
+    // books already written (those must be skipped, not overwritten).
+    const stock = scanBooks(bot, null);
+    const blanks = stock.blank.length;
+    logger.log('info', `书与笔库存：空白 ${blanks} 本${stock.filled.length ? `，另有 ${stock.filled.length} 本已写过（本次会跳过，不再覆盖）` : ''}；本次需要 ${totalBooks} 本。`);
+    if (blanks < totalBooks) {
+        const canWrite = blanks * perBook;
+        const stopPage = Math.min(pages.length, startPage + Math.max(0, canWrite));
+        const shortfall = totalBooks - blanks;
+        logger.log('warn', `空白书与笔不够：只有 ${blanks} 本（约 ${blanks * perBook} 页），`
+            + `写到第 ${stopPage} 页就会停下，还差约 ${shortfall} 本，请先补给机器人再继续。`);
+    }
     if (startText) { try { sendChat(startText); } catch (e) { /* ignore */ } }
 
     const used = new Set();
     let done = 0;
+    let dropped = 0;
+    let dropFailed = 0;
     let stopped = false;
     let nextPage = startPage;
     try {
@@ -414,19 +536,27 @@ async function writeBooks(bot, opts, logger, sendChat) {
                 slot = await createBookInCreative(bot);
             }
             if (slot < 0) {
-                const none = '背包里没有书与笔。请先给机器人一本，或在创造模式下开启「自动获取书与笔」。';
-                if (done === 0) return { ok: false, stopped: true, nextPage, message: none };
+                const leftPages = pages.length - nextPage;
+                const leftBooks = Math.ceil(leftPages / perBook);
+                const stockLeft = scanBooks(bot, used);
+                const none = '背包里没有空白书与笔了。请先给机器人书与笔，再点「从未写入的地方开始写入」继续。';
+                if (done === 0) {
+                    return { ok: false, stopped: true, nextPage, message: none };
+                }
                 if (endText) { try { sendChat(endText); } catch (e) { /* ignore */ } }
                 return {
                     ok: true, stopped: true, nextPage,
-                    message: `已写入 ${done} 本（书与笔用完，已记录进度：下次从第 ${nextPage + 1} 页继续）。`
+                    message: `已写入 ${done} 本；空白书与笔用完，还剩 ${leftPages} 页（约 ${leftBooks} 本）没写`
+                        + (stockLeft.filled.length ? `（另有 ${stockLeft.filled.length} 本已写过，已跳过）` : '')
+                        + `。补给后点「从未写入的地方开始写入」继续（下次从第 ${nextPage + 1} 页继续）。`
                 };
             }
             used.add(slot);
             await holdBookInMainHand(bot, slot);
             // The book is now in the main hand; remember that slot too so a
             // failed drop cannot make us rewrite the same book.
-            used.add(HOTBAR0 + (bot.quickBarSlot || 0));
+            const heldSlot = HOTBAR0 + (bot.quickBarSlot || 0);
+            used.add(heldSlot);
 
             const title = signBook ? formatBookTitle(titleTemplate, bookNumber) : undefined;
             let applied = await writePagesAndConfirm(bot, bookPages, title);
@@ -455,16 +585,19 @@ async function writeBooks(bot, opts, logger, sendChat) {
                 } catch (e) { /* ignore */ }
             }
             if (endDrop || !isLast) {
-                await dropHeldBook(bot, logger);
+                if (await dropBook(bot, heldSlot, logger, `第 ${bookNumber} 本`)) dropped++;
+                else dropFailed++;
             }
         }
         if (endText) { try { sendChat(endText); } catch (e) { /* ignore */ } }
         const finished = nextPage >= pages.length;
+        const dropNote = dropFailed ? `（有 ${dropFailed} 本没能丢出去，书还在背包里）` : '';
         let message;
         if (!finished) {
-            message = `已写入 ${done} 本（暂停/停止，已记录进度：下次从第 ${nextPage + 1} 页继续）。`;
+            message = `已写入 ${done} 本（暂停/停止，已记录进度：下次从第 ${nextPage + 1} 页继续）${dropNote}。`;
         } else {
-            message = `已写入书与笔：${pages.length} 页，共 ${done} 本${signBook ? '（成书）' : ''}。`;
+            message = `已写入书与笔：${pages.length} 页，共 ${done} 本${signBook ? '（成书）' : ''}`
+                + (dropped ? `，已丢出 ${dropped} 本` : '') + `${dropNote}。`;
         }
         return { ok: true, stopped, nextPage, message };
     } catch (e) {
@@ -477,4 +610,4 @@ async function writeBooks(bot, opts, logger, sendChat) {
     }
 }
 
-module.exports = { writeBooks, clearBooks, HOTBAR0 };
+module.exports = { writeBooks, clearBooks, scanBooks, writableBookPages, HOTBAR0 };

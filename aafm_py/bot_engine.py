@@ -205,6 +205,10 @@ class BotEngine:
     def clear_book(self) -> bool:
         return self.send({'type': 'clearBook'})
 
+    def book_stock(self, pages_per_book: int = 100) -> bool:
+        """查背包里还有多少本空白书与笔（以及多少本已经写过）。"""
+        return self.send({'type': 'bookStock', 'pagesPerBook': int(pages_per_book or 100)})
+
     def ping(self) -> bool:
         return self.send({'type': 'ping'})
 

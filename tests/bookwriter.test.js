@@ -47,7 +47,8 @@ function loadWriter(itemFactory = () => MockItem) {
 }
 
 function fixture({ confirmations = [], books = 1, creative = false,
-    components = false, fallbackFails = false, fallbackConfirms = true, nbtPacket = false, version } = {}) {
+    components = false, fallbackFails = false, fallbackConfirms = true, nbtPacket = false, version,
+    filledBooks = [], tossStackFails = false, tossFails = false } = {}) {
     const registry = version ? require('minecraft-data')(version)
         : { itemsByName: { writable_book: { id: 1 }, written_book: { id: 2 } } };
     const itemFactory = version ? require('prismarine-item') : () => MockItem;
@@ -59,9 +60,15 @@ function fixture({ confirmations = [], books = 1, creative = false,
     inventory.slots = Array(46).fill(null);
     const originals = Array.from({ length: books }, (_, index) => ({ ...makeBook([]), index, pages: [] }));
     originals.forEach((book, index) => { inventory.slots[36 + index] = book; });
+    // 预先写过的书（非空白）按原样放进背包，验证不会覆盖。
+    filledBooks.forEach((pages, index) => {
+        const item = { ...makeBook(pages), index: index + books, pages: [...pages] };
+        inventory.slots[9 + index] = item;
+    });
     const packets = [];
     const progress = [];
     const drops = [];
+    const tossCalls = [];
     const chats = [];
     const fallback = [];
     const trace = [];
@@ -84,9 +91,21 @@ function fixture({ confirmations = [], books = 1, creative = false,
         },
         activateItem() { activations++; trace.push('activate'); },
         async tossStack(item) {
+            if (tossStackFails) throw new Error('mock tossStack rejected');
             drops.push(item);
             trace.push('drop');
             inventory.slots[36 + this.quickBarSlot] = null;
+        },
+        async toss(type, metadata, count) {
+            tossCalls.push({ type, metadata, count });
+            trace.push('toss');
+            if (tossFails) throw new Error('mock toss rejected');
+            for (let i = 9; i <= 45; i++) {
+                if (inventory.slots[i] && inventory.slots[i].type === type) {
+                    inventory.slots[i] = null;
+                    return;
+                }
+            }
         },
         _client: Object.assign(new EventEmitter(), {
             write(name, data) {
@@ -150,7 +169,7 @@ function fixture({ confirmations = [], books = 1, creative = false,
         }
         return result;
     }
-    return { bot, originals, packets, progress, drops, chats, fallback, trace, logs, run, reply,
+    return { bot, originals, packets, progress, drops, tossCalls, chats, fallback, trace, logs, run, reply,
         get activations() { return activations; } };
 }
 
@@ -409,4 +428,54 @@ test('Components 簽名文字的格式包裝可解開，但不能忽略未解析
     };
     const g = fixture({ components: true, confirmations: [bad, bad] });
     assertStopped(await g.run({ signBook: true, titleTemplate: 'Volume {number}' }));
+});
+
+test('背包裡已寫過的書會被跳過，不會覆蓋掉舊內容', async () => {
+    const f = fixture({ confirmations: [true], filledBooks: [['old volume']] });
+    const result = await f.run({ pages: ['new page'], pagesPerBook: 1 });
+    assert.equal(result.ok, true);
+    assert.equal(result.nextPage, 1);
+    // 只發一次寫入包，而且是寫進空白書（熱鍵欄 36），不是 9 號槽那本已寫過的
+    assert.equal(f.packets.length, 1);
+    assert.equal(f.packets[0].item, f.originals[0]);
+    assert.deepEqual(f.bot.inventory.slots[9].pages, ['old volume']);
+    assert.ok(f.logs.some(({ message }) => message.includes('已写过')));
+});
+
+test('空白書不夠時，中途耗盡會回報還剩多少頁／多少本', async () => {
+    const f = fixture({ confirmations: [true], books: 1 });
+    const result = await f.run({ pages: ['1', '2', '3'], pagesPerBook: 1 });
+    assert.equal(result.ok, true);
+    assert.equal(result.stopped, true);
+    assert.equal(result.nextPage, 1);
+    assert.match(result.message, /已写入 1 本/);
+    assert.match(result.message, /还剩 2 页/);
+    assert.match(result.message, /约 2 本/);
+});
+
+test('開寫前會點出空白庫存與本次需要的本數', async () => {
+    const f = fixture({ confirmations: [true, true], books: 2 });
+    await f.run({ pages: ['a', 'b', 'c'], pagesPerBook: 1 });
+    assert.ok(f.logs.some(({ message }) => message.includes('空白 2 本') && message.includes('本次需要 3 本')));
+    assert.ok(f.logs.some(({ level, message }) => level === 'warn' && message.includes('还差约 1 本')));
+});
+
+test('tossStack 被伺服器擋掉時改用 toss 丟出，並確認槽位已空', async () => {
+    const f = fixture({ confirmations: [true], tossStackFails: true });
+    const result = await f.run({ pages: ['page 1'] });
+    assert.equal(result.ok, true);
+    assert.deepEqual(f.drops, []);
+    assert.equal(f.tossCalls.length, 1);
+    assert.equal(f.tossCalls[0].type, 1);
+    assert.equal(f.bot.inventory.slots[36], null);
+    assert.match(result.message, /已丢出 1 本/);
+});
+
+test('三種丟法都被擋：書留在背包並在結果裡明確告警', async () => {
+    const f = fixture({ confirmations: [true], tossStackFails: true, tossFails: true });
+    const result = await f.run({ pages: ['page 1'] });
+    assert.equal(result.ok, true);
+    assert.ok(f.bot.inventory.slots[36]);
+    assert.ok(f.logs.some(({ level, message }) => level === 'warn' && message.includes('丢出第 1 本失败')));
+    assert.match(result.message, /没能丢出去/);
 });

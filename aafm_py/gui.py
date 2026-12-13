@@ -604,6 +604,8 @@ class AiPlayerGUI:
             side='left', padx=(0, 6))
         ttk.Button(btns, text='写入书与笔', command=self._on_write_book).pack(
             side='left', padx=(0, 6))
+        ttk.Button(btns, text='检查背包书与笔', command=self._on_check_book_stock).pack(
+            side='left', padx=(0, 6))
         ttk.Button(btns, text='清空书与笔内容', command=self._on_clear_book).pack(side='left')
 
         ctl = ttk.Frame(frm)
@@ -2053,6 +2055,12 @@ class AiPlayerGUI:
                 f'已发送写入指令：从第 {book_no} 册（第 {start_page + 1} 页）开始。', 'sent')
         else:
             self._append_log('写入指令发送失败（未连接或引擎未就绪）。', 'error')
+
+    def _on_check_book_stock(self) -> None:
+        if not self.controller.check_book_stock():
+            self._append_log('检查背包失败：未连接或引擎未就绪。', 'error')
+        else:
+            self._append_log('已发送检查指令，结果会显示在日志里。', 'sent')
 
     def _on_clear_book(self) -> None:
         if not messagebox.askyesno(
@@ -3943,9 +3951,12 @@ class AiPlayerGUI:
             self._start_relogin()
         elif kind == 'bookProgress':
             try:
+                done = int(ev.get('done', 0))
+                total = int(ev.get('total', 0))
+                left = max(0, total - done)
                 self.book_progress_label.config(
                     text=f'进度：已写到第 {ev.get("nextPage", 0)}/{ev.get("totalPages", 0)} 页，'
-                         f'下一本第 {ev.get("nextBook", 1)} 本（本次 {ev.get("done", 0)}/{ev.get("total", 0)} 本）')
+                         f'下一本第 {ev.get("nextBook", 1)} 本（本次 {done}/{total} 本，剩余 {left} 本）')
             except Exception:  # noqa: BLE001
                 pass
 

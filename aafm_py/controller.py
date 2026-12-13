@@ -1013,6 +1013,18 @@ class Controller:
         })
         return self._send_book_write(pages, settings, doc_file, start_page, book_start)
 
+    def check_book_stock(self) -> bool:
+        """问一下引擎：背包里还剩多少本空白书与笔。"""
+        if not self._engine.running:
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': '[书与笔] 未连接服务器，读不到背包。'})
+            return False
+        ok = self._engine.book_stock(int(self.config.docBook.pagesPerBook or 100))
+        if not ok:
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': '[书与笔] 检查指令发送失败（引擎未就绪）。'})
+        return ok
+
     def clear_book(self) -> bool:
         if not self._engine.running:
             self._post_ui({'kind': 'log', 'level': 'error',
@@ -4612,6 +4624,10 @@ class Controller:
         elif event == 'msa':
             self._post_ui({'kind': 'log', 'level': 'msa',
                            'message': '[正版登录] ' + str(ev.get('message') or '')})
+        elif event == 'bookStock':
+            ok = bool(ev.get('ok'))
+            self._post_ui({'kind': 'log', 'level': 'info' if ok else 'error',
+                           'message': '[书与笔] ' + str(ev.get('message') or '')})
         elif event == 'bookProgress':
             self.save_book_progress(
                 nextPage=int(ev.get('nextPage', 0)),
