@@ -323,6 +323,32 @@ class AiPlayerGUI:
         self._build_reconnect_tab()
         self._build_appearance_tab()
         self._build_output_tab()
+        self._maybe_autotest()
+
+    def _maybe_autotest(self) -> None:
+        """仅用于自动化验收（AHIM_AUTOTEST=stock/write），日常运行不会触发。"""
+        mode = (os.environ.get('AHIM_AUTOTEST') or '').strip().lower()
+        if not mode:
+            return
+        self._autotest_trace_file = os.path.join(BASE_DIR, 'autotest_trace.txt')
+        original_append_log = self._append_log
+
+        def tee(text: str, tag: str = 'info') -> None:
+            original_append_log(text, tag)
+            try:
+                with open(self._autotest_trace_file, 'a', encoding='utf-8') as fh:
+                    fh.write(f'{time.strftime("%H:%M:%S")} [{tag}] {text}\n')
+            except Exception:  # noqa: BLE001
+                pass
+
+        self._append_log = tee
+        self.root.after(200, lambda: self.notebook.select(3))  # 文档转书
+        self.root.after(3000, self._on_connect)
+        if mode == 'stock':
+            self.root.after(25000, self._on_check_book_stock)
+        elif mode == 'write':
+            self.root.after(25000, self._on_check_book_stock)
+            self.root.after(32000, self._on_write_book)
 
     # ------------------------------------------------------------------
     # Tab 1: 设置 (Minecraft 服务器 + 登录方式)

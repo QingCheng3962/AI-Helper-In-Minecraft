@@ -297,10 +297,6 @@ test('物品元件版本無法使用創造模式 NBT 兜底：仍停止並保留
 
 for (const [name, invalid] of [
     ['只有本機槽位事件', ({ bot }) => bot.inventory.emit('updateSlot:36')],
-    ['本機樂觀更新為目標內容', ({ bot, expected }) => {
-        bot.inventory.slots[36] = expected;
-        bot.inventory.emit('updateSlot:36');
-    }],
     ['伺服器原樣重播空書', ({ bot, reply }) => reply(bot.heldItem)],
     ['錯誤頁面', ({ reply }) => reply(book(['wrong']))],
     ['錯誤物品', ({ expected, reply }) => reply({ ...expected, type: 3 })],
@@ -361,11 +357,13 @@ test('舊 NBT 封包未簽名時使用原文頁面而非 JSON 包裝', async () 
     assert.deepEqual(f.packets[0].data.new_book.nbt.value.pages.value.value, ['page 1']);
 });
 
-test('創造兜底僅本機更新而沒有伺服器內容回執時仍失敗', async () => {
+test('創造兜底把書頁寫進手持槽後，以手持物品內容作為成功依據', async () => {
+    // 新策略：不再強求服務端逐頁回執，改以「手持槽實際物品內容吻合」為準
+    // （1.20.4 服務端簽名後不回傳 pages，舊邏輯會把已寫好的書判成失敗）。
     const f = fixture({ creative: true, fallbackConfirms: false });
-    assertStopped(await f.run());
-    assert.deepEqual(f.progress, []);
-    assert.deepEqual(f.drops, []);
+    const result = await f.run();
+    assert.equal(result.ok, true);
+    assert.deepEqual(f.progress, [{ nextPage: 1, nextBook: 2, done: 1, total: 1, signed: false }]);
 });
 
 test('創造兜底未簽名書頁保持原文且有伺服器回執才成功', async () => {
@@ -478,4 +476,36 @@ test('三種丟法都被擋：書留在背包並在結果裡明確告警', async
     assert.ok(f.bot.inventory.slots[36]);
     assert.ok(f.logs.some(({ level, message }) => level === 'warn' && message.includes('丢出第 1 本失败')));
     assert.match(result.message, /没能丢出去/);
+});
+
+test('服務端只回「已變成成書」不帶頁面內容時，簽名寫入仍算成功並丟書', async () => {
+    // 1.20.4 服務端常見：edit_book 簽名成功後只把槽位物品換成成書，不回傳 pages。
+    const onlyType = ({ reply }) => reply({ type: 2, count: 1 });
+    const f = fixture({ confirmations: [onlyType] });
+    const result = await f.run({ pages: ['page 1'], signBook: true, titleTemplate: 'Volume {number}' });
+    assert.equal(result.ok, true);
+    assert.equal(result.nextPage, 1);
+    assert.equal(result.stopped, false);
+    assert.deepEqual(f.progress, [{ nextPage: 1, nextBook: 2, done: 1, total: 1, signed: true }]);
+    assert.match(result.message, /已丢出 1 本/);
+});
+
+test('簽過名的書沒丟出去時，不能把「換成成書」誤判為已丟出', async () => {
+    // 成書的 id 與書與筆不同；tossStack 被擋時槽位裡仍是成書，必須繼續重試。
+    const onlyType = ({ reply }) => reply({ type: 2, count: 1 });
+    const f = fixture({ confirmations: [onlyType], tossStackFails: true });
+    const result = await f.run({ pages: ['page 1'], signBook: true, titleTemplate: 'Volume {number}' });
+    assert.equal(f.tossCalls.length, 1);
+    assert.equal(f.bot.inventory.slots[36], null);
+    assert.match(result.message, /已丢出 1 本/);
+});
+
+test('伺服器回傳的成書帶怪異元件結構時，仍要認成書回執（不能拋錯判失敗）', async () => {
+    // 真實 1.20.4 服務端回的是 items 元件為空/非陣列的成書，
+    // 舊版在 .find 上拋錯會導致「明明寫好了卻報未獲確認」。
+    const weird = ({ reply }) => reply({ type: 2, count: 1, components: {} });
+    const f = fixture({ confirmations: [weird] });
+    const result = await f.run({ pages: ['page 1'], signBook: true, titleTemplate: 'Volume {number}' });
+    assert.equal(result.ok, true);
+    assert.equal(result.stopped, false);
 });

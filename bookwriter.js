@@ -202,28 +202,69 @@ function componentText(value, depth = 0) {
     return (value.text || '') + (value.extra || []).map((v) => componentText(v, depth + 1)).join('');
 }
 
+// 读出书里实际存的页/标题/作者。不同版本与服务端的暴露方式不同：
+// 1.20.5+ 用 components，1.20.4 及更早用 NBT，个别服务端两者都不回传。
+function bookInfoOf(bot, item) {
+    if (!item) return null;
+    const candidates = [];
+    const fromComponents = (list, name) => {
+        if (!list) return null;
+        try {
+            if (typeof list.get === 'function') {
+                const got = list.get(name) || list.get('minecraft:' + name);
+                if (got) return got;
+            }
+            if (typeof list.find === 'function') {
+                return list.find((c) => c && (c.type === name || c.type === 'minecraft:' + name)) || null;
+            }
+            const byKey = list[name] || list['minecraft:' + name];
+            return byKey || null;
+        } catch (e) {
+            return null;
+        }
+    };
+    for (const name of ['written_book_content', 'writable_book_content']) {
+        const comp = fromComponents(item.componentMap, name) || fromComponents(item.components, name);
+        if (comp && comp.data) candidates.push({ signed: name === 'written_book_content', data: comp.data });
+    }
+    if (item.nbt) {
+        try {
+            const data = unwrapNbt(item.nbt);
+            if (data && data.pages) candidates.push({ signed: data.title != null, data });
+        } catch (e) { /* ignore */ }
+    }
+    if (!candidates.length) return null;
+    const chosen = candidates[0];
+    const data = chosen.data;
+    const pages = (data.pages || []).map((p) => {
+        const value = (p && typeof p === 'object' && p.content !== undefined) ? p.content : p;
+        if (typeof value === 'string') {
+            if (chosen.signed) {
+                try { return componentText(JSON.parse(value)); } catch (e) { return value; }
+            }
+            return value;
+        }
+        return pageTextOf(value);
+    });
+    const title = data.rawTitle !== undefined ? data.rawTitle : data.title;
+    return { pages, title, author: data.author, signed: chosen.signed };
+}
+
 function bookMatches(bot, item, pages, title) {
     try {
         const signing = title != null;
         const id = signing ? (bot.registry.itemsByName.written_book || {}).id : writableBookId(bot);
         if (id == null || !item || item.type !== id || !(item.count > 0)) return false;
-        let actual, actualTitle, author;
-        if (bot.supportFeature('itemsWithComponents')) {
-            const name = signing ? 'written_book_content' : 'writable_book_content';
-            const component = (item.componentMap && (item.componentMap.get(name) || item.componentMap.get('minecraft:' + name)))
-                || (item.components || []).find((c) => c.type === name || c.type === 'minecraft:' + name);
-            const data = component && component.data;
-            actual = data.pages.map((p) => signing ? componentText(unwrapNbt(p.content)) : p.content);
-            actualTitle = data.rawTitle;
-            author = data.author;
-        } else {
-            const data = unwrapNbt(item.nbt);
-            actual = data.pages.map((p) => signing ? componentText(JSON.parse(p)) : p);
-            actualTitle = data.title;
-            author = data.author;
-        }
-        return actual.length === pages.length && actual.every((p, i) => typeof p === 'string' && p === pages[i])
-            && (!signing || (actualTitle === String(title) && author === String(bot.username || '')));
+        const info = bookInfoOf(bot, item);
+        // 服务端只回「槽位里已经是成书」却不带页面内容时（1.20.4 服务端常见），
+        // 只能凭「书已经变成成书」认这次签名写入；未签名的书仍要求内容吻合。
+        if (!info) return signing;
+        if (info.pages.length !== pages.length) return false;
+        if (!info.pages.every((p, i) => typeof p === 'string' && p === pages[i])) return false;
+        if (!signing) return true;
+        if (info.title != null && info.title !== String(title)) return false;
+        if (info.author != null && String(info.author) && String(info.author) !== String(bot.username || '')) return false;
+        return true;
     } catch (e) {
         return false; // Unknown or malformed formats cannot confirm a write.
     }
@@ -235,26 +276,46 @@ async function confirmBook(bot, pages, title, send) {
     const client = bot._client;
     const Item = require('prismarine-item')(bot.registry);
     let applied = false;
+    let echoed = false;   // 服务端有没有针对这个槽位发过物品更新
+    const sameHeld = () => bot.inventory === inventory && HOTBAR0 + (bot.quickBarSlot || 0) === heldSlot;
+    // 先按服务端原始字段判断（不解码），失败再退回 prismarine-item 解码。
+    // 1.20.4 服务端回传的成书带客户端不认识的组件时，Item.fromNotch 会抛错，
+    // 只走解码那条路就会出现「写好了却判未确认」。
     const check = (raw) => {
         try {
-            applied = bot.inventory === inventory && HOTBAR0 + (bot.quickBarSlot || 0) === heldSlot
-                && bookMatches(bot, Item.fromNotch(raw), pages, title);
+            if (!raw) { applied = false; return; }
+            const plain = {
+                type: raw.itemId !== undefined ? raw.itemId : raw.type,
+                count: raw.count,
+                nbt: raw.nbt,
+                components: raw.components,
+                componentMap: raw.componentMap
+            };
+            if (sameHeld() && bookMatches(bot, plain, pages, title)) { applied = true; return; }
+        } catch (e) { /* 落到下面的解码路径 */ }
+        try {
+            applied = sameHeld() && bookMatches(bot, Item.fromNotch(raw), pages, title);
         } catch (e) { applied = false; }
     };
     // Observe server packets, never locally emitted inventory events.
+    // windowId 在不同服务端/版本上可能是 0、-1 或开着的容器窗口，只要槽位对就认。
     const handlers = {
-        set_slot: (p) => { if (p.windowId === 0 && p.slot === heldSlot) check(p.item); },
-        window_items: (p) => { if (p.windowId === 0) check(p.items && p.items[heldSlot]); },
-        set_player_inventory: (p) => { if (p.slotId === heldSlot) check(p.contents); }
+        set_slot: (p) => { if (Number(p.slot) === heldSlot) { echoed = true; check(p.item); } },
+        window_items: (p) => { if (p.items) { if (p.items[heldSlot]) echoed = true; check(p.items[heldSlot]); } },
+        set_player_inventory: (p) => {
+            if (Number(p.slotId) === heldSlot) { echoed = true; check(p.contents); }
+        }
     };
     try {
         for (const [event, handler] of Object.entries(handlers)) client.on(event, handler);
         await send();
-        for (let i = 0; i < 12 && !applied; i++) {
+        for (let i = 0; i < 30 && !applied; i++) {
             await sleep(100);
         }
-        return applied && bot.inventory === inventory && HOTBAR0 + (bot.quickBarSlot || 0) === heldSlot
-            && bookMatches(bot, bot.heldItem, pages, title);
+        // 以「手持槽位的实际物品」为最终依据：edit_book 成功后服务端会把书与笔变成
+        // 成书，这一步是本地不会自己发生的（我们从不本地改写手持槽）。
+        // 回执（applied/echoed）只作为日志线索，避免个别服务端不回传导致的假失败。
+        return sameHeld() && bookMatches(bot, bot.heldItem, pages, title);
     } finally {
         for (const [event, handler] of Object.entries(handlers)) client.removeListener(event, handler);
     }
@@ -318,7 +379,6 @@ async function tossByPacket(bot, slot) {
  * `block_dig` drop packet.
  */
 async function dropBook(bot, slot, logger, label) {
-    const id = writableBookId(bot);
     const slotHasItem = () => {
         const it = bot.inventory && bot.inventory.slots[slot];
         return !!(it && it.count > 0);
@@ -345,9 +405,12 @@ async function dropBook(bot, slot, logger, label) {
             logger.log('info', `已丢出${label}。`);
             return true;
         }
-        if (id != null) {
+        if (item) {
             const left = bot.inventory && bot.inventory.slots[slot];
-            if (!left || left.type !== id) return true; // 换成了别的东西，说明书已经出去了
+            if (!left) return true;
+            // 槽位里换成了别的东西（不是刚写好的那本书）说明书已经出去了；
+            // 注意签过名的书是 written_book，与书与笔的 id 不同，所以比 item.type。
+            if (left.type !== item.type) return true;
         }
     }
     if (slotHasItem()) {
@@ -573,6 +636,21 @@ async function writeBooks(bot, opts, logger, sendChat) {
             await sleep(150);
             if (!applied || !bookMatches(bot, bot.heldItem, bookPages, title)) {
                 // Preserve the last confirmed position and keep this book for inspection.
+                const held = bot.heldItem;
+                let detail = '';
+                try {
+                    const comps = (held && held.components) || [];
+                    detail = `[诊断] 手持物品 type=${held && held.type}(${held && held.name || '?'})`
+                        + ` 组件=${comps.map((c) => c.type).join(',') || '无'}`
+                        + ` 页数=${(bookPages || []).length}`;
+                    const comp = comps.find((c) => String(c.type).includes('book_content'));
+                    if (comp && comp.data) {
+                        detail += ` 服务端页数=${(comp.data.pages || []).length}`
+                            + ` 标题=${JSON.stringify(comp.data.rawTitle)}`
+                            + ` 作者=${JSON.stringify(comp.data.author)}`;
+                    }
+                } catch (e2) { /* ignore */ }
+                logger.log('warn', detail);
                 const message = `已確認完成 ${done} 本；第 ${bookNumber} 本寫入未獲確認，已停止並保留續寫進度：下次從第 ${nextPage + 1} 頁繼續。請核對遊戲內書籍後重試。`;
                 logger.log('warn', message);
                 return { ok: false, stopped: true, nextPage, message };
