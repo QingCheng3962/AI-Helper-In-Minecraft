@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Helper In Minecraft · 使用百科</title>
+<style>
+  :root{
+    --bg:#05060b;
+    --panel:rgba(14,16,24,.58);
+    --panel-2:rgba(18,21,32,.72);
+    --brd:rgba(255,255,255,.09);
+    --txt:#e6e9f0;
+    --dim:#8b93a7;
+    --dim-2:#6d7590;
+    --acc:#9db4ff;
+    --acc-2:#7ff0e0;
+    --pink:#c9a6ff;
+    --ok:#68d391;
+    --warn:#f6c860;
+    --bad:#ff7d7d;
+    --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth; scroll-padding-top:92px; overflow-x:hidden}
+  html,body{margin:0;padding:0}
+  body{
+    min-height:100vh;
+    background:var(--bg);
+    color:var(--txt);
+    font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,"Noto Sans SC",sans-serif;
+    font-size:15px; line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+
+  /* ---------- 背景 ---------- */
+  .bg{
+    position:fixed; inset:0; z-index:-1; pointer-events:none; contain:strict;
+    background:
+      radial-gradient(58vmax 58vmax at 16% 8%, rgba(70,40,150,.40), rgba(70,40,150,0) 62%),
+      radial-gradient(52vmax 52vmax at 88% 18%, rgba(10,110,125,.30), rgba(10,110,125,0) 62%),
+      radial-gradient(60vmax 60vmax at 58% 98%, rgba(120,25,90,.32), rgba(120,25,90,0) 64%),
+      #05060b;
+  }
+  .vignette{
+    position:fixed; inset:0; z-index:-1; pointer-events:none;
+    background:radial-gradient(ellipse at 50% 0%,rgba(0,0,0,0) 38%,rgba(0,0,0,.66) 100%);
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .topbar{
+    position:sticky; top:0; z-index:20;
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    padding:14px 22px;
+    background:rgba(7,9,16,.92);
+    border-bottom:1px solid rgba(255,255,255,.08);
+    box-shadow:0 12px 24px -20px rgba(0,0,0,.95);
+    backdrop-filter:blur(6px);
+  }
+  .topbar .brand{display:flex; align-items:center; gap:10px; min-width:0}
+  .topbar .dot{
+    width:9px;height:9px;border-radius:50%;
+    background:linear-gradient(135deg,var(--acc),var(--acc-2));
+    box-shadow:0 0 12px rgba(140,180,255,.85);
+  }
+  .topbar h1{
+    margin:0; font-size:17px; font-weight:650; letter-spacing:.3px; white-space:nowrap;
+    background:linear-gradient(90deg,#9db4ff,#c9a6ff 48%,#7ff0e0);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .ver{
+    font-family:var(--mono); font-size:11.5px; color:#cfd6e6;
+    padding:2px 8px; border-radius:999px;
+    background:rgba(255,255,255,.06); border:1px solid var(--brd);
+  }
+  .topnav{display:flex; gap:6px; flex-wrap:wrap; margin-left:auto}
+  .topnav a{
+    display:inline-block; text-decoration:none; color:#c3cbe0; font-size:13px;
+    padding:5px 11px; border-radius:8px; border:1px solid transparent;
+  }
+  .topnav a:hover{background:rgba(255,255,255,.07); border-color:var(--brd); color:#fff}
+  .searchwrap{position:relative}
+  .searchwrap input{
+    width:190px; padding:7px 30px 7px 11px;
+    font-size:13px; color:var(--txt);
+    background:rgba(255,255,255,.05); border:1px solid var(--brd); border-radius:9px;
+    outline:none;
+  }
+  .searchwrap input:focus{border-color:rgba(158,180,255,.55); box-shadow:0 0 0 3px rgba(120,150,255,.12)}
+  .searchwrap input::placeholder{color:#6b7387}
+  .searchwrap .hint{
+    position:absolute; right:9px; top:50%; transform:translateY(-50%);
+    font-family:var(--mono); font-size:11px; color:#5e667c; pointer-events:none;
+  }
+
+  /* ---------- 布局 ---------- */
+  .shell{
+    max-width:1180px; margin:0 auto; padding:26px 22px 90px;
+    display:grid; grid-template-columns:236px minmax(0,1fr); gap:26px; align-items:start;
+  }
+  .toc{
+    position:sticky; top:86px;
+    max-height:calc(100vh - 110px); overflow:auto;
+    padding:14px 12px 18px;
+    background:linear-gradient(180deg,rgba(13,15,23,.66),rgba(13,15,23,.46));
+    border:1px solid var(--brd); border-radius:14px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
+  }
+  .toc .toc-title{
+    font-size:11.5px; letter-spacing:1.4px; text-transform:uppercase;
+    color:var(--dim-2); margin:2px 8px 10px;
+  }
+  .toc ul{list-style:none; margin:0 0 12px; padding:0}
+  .toc li{margin:1px 0}
+  .toc a{
+    display:block; text-decoration:none; color:#aab2c6;
+    font-size:13.2px; padding:5px 9px; border-radius:8px;
+    border-left:2px solid transparent;
+  }
+  .toc a:hover{background:rgba(255,255,255,.06); color:#fff}
+  .toc a.on{
+    color:#fff; background:rgba(120,150,255,.14);
+    border-left-color:var(--acc);
+  }
+  .toc .grp{font-size:11.5px; color:#5f687f; padding:9px 9px 3px; letter-spacing:.6px}
+  .toc .hidden{display:none}
+
+  main{min-width:0}
+
+  /* ---------- 首页头 ---------- */
+  .hero{
+    padding:26px 24px 22px; margin-bottom:20px;
+    background:linear-gradient(180deg,rgba(16,18,28,.72),rgba(12,14,22,.52));
+    border:1px solid var(--brd); border-radius:18px;
+    box-shadow:0 22px 60px -30px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  .hero .kicker{
+    font-size:11.5px; letter-spacing:1.6px; text-transform:uppercase; color:var(--dim-2);
+  }
+  .hero h2{
+    margin:6px 0 10px; font-size:25px; line-height:1.35; letter-spacing:.3px;
+    background:linear-gradient(90deg,#a9c0ff,#cdb0ff 52%,#8ff2e2);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .hero p{margin:0 0 6px; color:#c3cade}
+  .hero .meta{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+  .chip{
+    font-size:12px; color:#cfd6e6; padding:4px 10px; border-radius:999px;
+    background:rgba(255,255,255,.05); border:1px solid var(--brd);
+  }
+  .chip b{color:#fff; font-weight:600}
+
+  /* ---------- 角色卡 ---------- */
+  .roles{display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin:18px 0 6px}
+  .role{
+    display:block; text-decoration:none; color:inherit;
+    padding:15px 16px; border-radius:14px;
+    background:rgba(255,255,255,.035);
+    border:1px solid var(--brd);
+    transition:transform .16s ease, border-color .16s ease, background .16s ease;
+  }
+  .role:hover{transform:translateY(-2px); border-color:rgba(158,180,255,.45); background:rgba(120,150,255,.09)}
+  .role .who{display:flex; align-items:center; gap:8px; margin-bottom:6px}
+  .role .badge{
+    font-size:11px; font-family:var(--mono);
+    padding:1px 7px; border-radius:6px; color:#0b0d14;
+    background:linear-gradient(135deg,#9db4ff,#7ff0e0);
+  }
+  .role .name{font-weight:700; font-size:15px}
+  .role p{margin:0; font-size:13px; color:#a8b0c6; line-height:1.6}
+
+  /* ---------- 内容块 ---------- */
+  section.blk{margin:0 0 26px; scroll-margin-top:92px}
+  h3.sec{
+    margin:30px 0 12px; padding-bottom:9px; font-size:20px; letter-spacing:.3px;
+    border-bottom:1px solid rgba(255,255,255,.08);
+    scroll-margin-top:92px;
+  }
+  h3.sec .num{
+    font-family:var(--mono); font-size:13px; color:var(--acc-2);
+    margin-right:9px; opacity:.9;
+  }
+  h4.sub{
+    margin:22px 0 9px; font-size:15.5px; color:#dbe2f2;
+    scroll-margin-top:92px;
+  }
+  h4.sub::before{
+    content:""; display:inline-block; width:4px; height:13px; margin-right:8px;
+    border-radius:2px; vertical-align:-1px;
+    background:linear-gradient(180deg,var(--acc),var(--pink));
+  }
+  p{margin:9px 0; color:#ccd3e4}
+  ul,ol{margin:9px 0; padding-left:22px; color:#ccd3e4}
+  li{margin:4px 0}
+  li::marker{color:#7d87a0}
+  b,strong{color:#fff; font-weight:650}
+  a.inline{color:#a8c2ff; text-decoration:none; border-bottom:1px dashed rgba(168,194,255,.4)}
+  a.inline:hover{color:#cfe0ff; border-bottom-color:#cfe0ff}
+
+  code{
+    font-family:var(--mono); font-size:.9em;
+    padding:1.5px 6px; border-radius:6px;
+    background:rgba(140,165,255,.12);
+    border:1px solid rgba(140,165,255,.16);
+    color:#dbe6ff; white-space:nowrap;
+  }
+  kbd{
+    font-family:var(--mono); font-size:11.5px;
+    padding:1px 6px; border-radius:5px; color:#e8ecf7;
+    background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.16);
+    border-bottom-width:2px;
+  }
+  pre{
+    margin:11px 0; padding:13px 15px; overflow:auto;
+    background:rgba(6,8,14,.82); border:1px solid var(--brd); border-radius:11px;
+    font-family:var(--mono); font-size:12.8px; line-height:1.65; color:#c9d4ea;
+  }
+  pre code{background:none; border:0; padding:0; white-space:pre}
+
+  /* ---------- 表格 ---------- */
+  .tbl{overflow-x:auto; margin:12px 0; border:1px solid var(--brd); border-radius:12px}
+  table{border-collapse:collapse; width:100%; font-size:13.6px; min-width:520px}
+  th,td{padding:9px 12px; text-align:left; vertical-align:top; border-bottom:1px solid rgba(255,255,255,.06)}
+  th{background:rgba(255,255,255,.045); color:#dfe5f3; font-weight:600; white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  tbody tr:hover td{background:rgba(255,255,255,.025)}
+  td code{white-space:nowrap}
+  td .muted{color:#8b93a7}
+
+  /* ---------- 提示块 ---------- */
+  .note{
+    margin:13px 0; padding:12px 14px 12px 44px; position:relative;
+    border-radius:11px; font-size:13.8px; line-height:1.68;
+    background:rgba(120,150,255,.07);
+    border:1px solid rgba(120,150,255,.22);
+    color:#ccd6ee;
+  }
+  .note::before{
+    content:"i"; position:absolute; left:14px; top:11px;
+    width:18px; height:18px; line-height:18px; text-align:center;
+    font-family:var(--mono); font-size:11.5px; font-weight:700;
+    border-radius:50%; color:#0c1020;
+    background:linear-gradient(135deg,#9db4ff,#7ff0e0);
+  }
+  .note.warn{background:rgba(246,200,96,.08); border-color:rgba(246,200,96,.26); color:#f0e2c2}
+  .note.warn::before{content:"!"; background:linear-gradient(135deg,#f6c860,#ffb36b)}
+  .note.danger{background:rgba(255,125,125,.08); border-color:rgba(255,125,125,.26); color:#f3d2d2}
+  .note.danger::before{content:"×"; background:linear-gradient(135deg,#ff8f8f,#ff6b6b)}
+  .note.ok{background:rgba(104,211,145,.08); border-color:rgba(104,211,145,.26); color:#d2eddc}
+  .note.ok::before{content:"✓"; background:linear-gradient(135deg,#68d391,#4fd1c5)}
+
+  /* ---------- 步骤 ---------- */
+  .steps{list-style:none; margin:14px 0; padding:0; counter-reset:s}
+  .steps>li{
+    position:relative; padding:2px 0 14px 38px; color:#ccd3e4;
+    counter-increment:s;
+  }
+  .steps>li::before{
+    content:counter(s);
+    position:absolute; left:0; top:0;
+    width:24px; height:24px; line-height:23px; text-align:center;
+    font-family:var(--mono); font-size:12px; font-weight:700;
+    color:#cfe0ff; border-radius:8px;
+    background:rgba(120,150,255,.14);
+    border:1px solid rgba(140,165,255,.3);
+  }
+  .steps>li::after{
+    content:""; position:absolute; left:11.5px; top:26px; bottom:2px;
+    width:1px; background:linear-gradient(180deg,rgba(140,165,255,.32),rgba(140,165,255,0));
+  }
+  .steps>li:last-child::after{display:none}
+  .steps .t{color:#fff; font-weight:600}
+
+  /* ---------- 小标签 ---------- */
+  .tags{display:flex; flex-wrap:wrap; gap:6px; margin:10px 0}
+  .tag{
+    font-size:11.8px; padding:3px 9px; border-radius:7px;
+    color:#bfe6dd; background:rgba(127,240,224,.09);
+    border:1px solid rgba(127,240,224,.22);
+  }
+  .tag.gray{color:#b9c1d6; background:rgba(255,255,255,.05); border-color:var(--brd)}
+
+  /* ---------- 页脚 ---------- */
+  footer.foot{
+    margin:34px 0 0; padding-top:16px;
+    border-top:1px solid rgba(255,255,255,.07);
+    color:#5e667c; font-size:12.4px; display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between;
+  }
+  footer.foot a{color:#8fa4d6; text-decoration:none}
+  footer.foot a:hover{color:#cbd9ff}
+
+  .toTop{
+    position:fixed; right:22px; bottom:22px; z-index:15;
+    width:38px; height:38px; border-radius:11px; cursor:pointer;
+    display:grid; place-items:center;
+    font-size:15px; color:#dfe6f7;
+    background:rgba(20,24,36,.9); border:1px solid var(--brd);
+    opacity:0; pointer-events:none; transition:opacity .2s ease;
+  }
+  .toTop.show{opacity:1; pointer-events:auto}
+
+  .noresult{
+    display:none; padding:16px; border-radius:11px; font-size:13.5px;
+    color:#f0e2c2; background:rgba(246,200,96,.08); border:1px solid rgba(246,200,96,.26);
+  }
+  body.searching .noresult{display:block}
+  .blk.hit-off{display:none}
+
+  @media (max-width:900px){
+    .shell{grid-template-columns:1fr; gap:14px; padding:18px 16px 80px}
+    .toc{position:static; max-height:none; display:none}
+    .hero h2{font-size:21px}
+    .topbar{padding:11px 14px}
+    .topbar h1{white-space:normal; font-size:15px; line-height:1.4}
+    .brand{flex-wrap:wrap}
+    .searchwrap input{width:100%}
+    .searchwrap{flex:1 1 100%; order:3}
+    .topnav{margin-left:0; order:2}
+  }
+  @media (max-width:520px){
+    h3.sec{font-size:18px}
+    table{font-size:12.8px}
+    th,td{padding:8px 9px}
+  }
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<div class="vignette" aria-hidden="true"></div>
+
+<!-- ================= 顶栏 ================= -->
+<div class="topbar">
+  <div class="brand">
+    <i class="dot" aria-hidden="true"></i>
+    <h1>AI Helper In Minecraft · 使用百科</h1>
+    <span class="ver">v0.4.1</span>
+  </div>
+  <nav class="topnav" aria-label="主导航">
+    <a href="#player">玩家篇</a>
+    <a href="#owner">服主篇</a>
+    <a href="#config">配置速查</a>
+    <a href="#faq">常见问题</a>
+    <a href="/chat">聊天记录</a>
+  </nav>
+  <div class="searchwrap">
+    <input id="q" type="search" placeholder="搜功能 / 配置项" autocomplete="off" aria-label="搜索本页">
+    <span class="hint">/</span>
+  </div>
+</div>
+
+<div class="shell">
+  <!-- ================= 侧边目录 ================= -->
+  <aside class="toc" aria-label="页面目录">
+    <div class="toc-title">目录</div>
+    <ul id="tocList">
+      <li><a href="#intro">它到底是什么</a></li>
+      <li><a href="#roles">你是哪种角色</a></li>
+      <li class="grp">玩家</li>
+      <li><a href="#p-start">三分钟上手</a></li>
+      <li><a href="#p-trigger">触发词规则</a></li>
+      <li><a href="#p-cmds">命令总表</a></li>
+      <li><a href="#p-song">点歌怎么听得到</a></li>
+      <li><a href="#p-daily">签到 · 运势 · 好感度</a></li>
+      <li><a href="#p-quiz">聊天抢答</a></li>
+      <li><a href="#p-etiquette">礼仪与红线</a></li>
+      <li class="grp">服主</li>
+      <li><a href="#o-form">三种部署形态</a></li>
+      <li><a href="#o-prep">机器与账号准备</a></li>
+      <li><a href="#o-plans">三套配置方案</a></li>
+      <li><a href="#o-flow">上线 12 步</a></li>
+      <li><a href="#o-storage">存储：SQLite / MySQL</a></li>
+      <li><a href="#o-security">权限与命令拦截</a></li>
+      <li><a href="#o-ops">日常运维</a></li>
+      <li><a href="#o-qq">QQ 与网站对接</a></li>
+      <li><a href="#o-cost">成本与排查</a></li>
+      <li class="grp">参考</li>
+      <li><a href="#config">配置速查</a></li>
+      <li><a href="#faq">常见问题</a></li>
+      <li><a href="#links">相关文档</a></li>
+    </ul>
+  </aside>
+
+  <main>
+    <!-- ================= 首页 ================= -->
+    <div class="hero">
+      <div class="kicker">Player · Owner · Admin</div>
+      <h2>一个 Minecraft 账号在挂机，剩下的交给配置。</h2>
+      <p>这页写给三类人：<b>玩家</b>（进服就想玩）、<b>服主</b>（把机器人开起来并长期运营）、<b>管理员</b>（管权限、安全和对接）。想先看它能做什么，看 <a class="inline" href="/chat">聊天记录页</a> 或仓库 README。</p>
+      <div class="meta">
+        <span class="chip">版本 <b>v0.4.1</b></span>
+        <span class="chip">不需要服务端插件</span>
+        <span class="chip">存储 <b>SQLite</b> / <b>MySQL</b></span>
+        <span class="chip">由 Python 内置 HTTP 服务提供</span>
+      </div>
+    </div>
+
+    <!-- ================= 它是什么 ================= -->
+    <section class="blk" id="intro">
+      <h3 class="sec"><span class="num">0</span>它到底是什么</h3>
+      <p>它不是插件，也不是外挂，而是<b>一个真实的 Minecraft 账号在挂机</b>：Node 的 <code>mineflayer</code> 驱动这个账号（服务器把它当普通玩家——能说话、能走路、能挨打、也会被踢），Python 那端是「大脑 + 遥控器」，管触发词、AI 对话、签到运势、点歌、存储和 QQ 转述。</p>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>层</th><th>技术</th><th>干什么</th></tr></thead>
+          <tbody>
+            <tr><td><span>账号层</span></td><td><code>bot_engine.js</code></td><td><span>连服务器、收发聊天、移动、读写书与笔、执行 <code>/命令</code></span></td></tr>
+            <tr><td><span>大脑层</span></td><td><code>aafm_py/</code>（Python 3.9+）</td><td><span>触发词匹配、AI 调用、签到/运势/问答/好感度、点歌解析、配置与存储</span></td></tr>
+            <tr><td><span>社交层</span></td><td><code>qq_engine.js</code> + OneBot 11</td><td><span>QQ 群 ↔ 游戏公屏双向往返（SnowLuma / NapCat）</span></td></tr>
+            <tr><td><span>展示层</span></td><td><span>内置 Python HTTP 服务</span></td><td><span><a class="inline" href="/chat">/chat</a> 聊天记录、<code>/api/qq/*</code>、<code>/api/song/*</code>、<code>pic_http/</code> 图片外链、本页 <code>/wiki</code></span></td></tr>
+            <tr><td><span>存储层</span></td><td><span>SQLite（默认）或 MySQL</span></td><td><span>签到、运势、好感度、问答、KV、提示词模板、QQ 账号</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note ok">服务端<b>不需要装任何插件</b>就能陪聊、签到、问答。只有「点歌要玩家真的听到」这一步，需要玩家在客户端装点歌 Mod（自建服务器也可以改用 ZMusic 服务端插件方案）。</div>
+    </section>
+
+    <!-- ================= 角色 ================= -->
+    <section class="blk" id="roles">
+      <h3 class="sec"><span class="num">1</span>你是哪种角色？</h3>
+      <div class="roles">
+        <a class="role" href="#player">
+          <div class="who"><span class="badge">PLAYER</span><span class="name">玩家</span></div>
+          <p>带触发词跟它说话，用签到 / 点歌 / 问答。看第 2 节。</p>
+        </a>
+        <a class="role" href="#owner">
+          <div class="who"><span class="badge">OWNER</span><span class="name">服主</span></div>
+          <p>准备账号、填配置、长期开机、备份数据、控成本。看第 3 节。</p>
+        </a>
+        <a class="role" href="#o-security">
+          <div class="who"><span class="badge">ADMIN</span><span class="name">服务器管理员</span></div>
+          <p>决定它允许做什么：命令拦截、人机验证、日志转发、封号风险。</p>
+        </a>
+        <a class="role" href="#o-qq">
+          <div class="who"><span class="badge">QQ</span><span class="name">QQ 群管理员</span></div>
+          <p>决定群消息进不进游戏、群内能不能用工具命令、网站接口开不开。</p>
+        </a>
+      </div>
+      <p>同一个人常常身兼数职。先读自己那一节的最小可用路径，再回来看细节。</p>
+    </section>
+
+    <!-- ================= 玩家篇 ================= -->
+    <h3 class="sec" id="player"><span class="num">2</span>玩家篇</h3>
+
+    <section class="blk" id="p-start">
+      <h4 class="sub">2.1 三分钟上手</h4>
+      <ol class="steps">
+        <li><span class="t">找到机器人</span>：名字像 <code>DiaoHelper</code> / <code>XX助手</code> 的那个玩家就是它，别私聊求它借钱。</li>
+        <li><span class="t">带触发词说话</span>：不带提示词它只看不说。
+          <pre><code>[DiaoHelper] 今天想听周杰伦</code></pre></li>
+        <li><span class="t">想不起怎么用就发菜单</span>：私聊回你，不刷公屏。
+          <pre><code>[Bot]Help</code></pre></li>
+        <li><span class="t">想听歌先装 Mod</span>，然后 <code>[点歌] 告白气球</code>。详见 <a class="inline" href="#p-song">2.4</a>。</li>
+      </ol>
+    </section>
+
+    <section class="blk" id="p-trigger">
+      <h4 class="sub">2.2 触发词规则（为什么它有时候不理我）</h4>
+      <ul>
+        <li>服主在「玩家配置 → 触发正则」里配，多个用英文逗号分隔，例如 <code>[DiaoHelper],@Helper,!ai</code>。</li>
+        <li>形如 <code>[名字]</code> 的<b>单独一项</b>按<b>字面量</b>匹配：自动转义、忽略大小写，方括号不会被当成正则。</li>
+        <li>其它写法按<b>正则</b>匹配，可以写 <code>!ai</code>、<code>小助手.*</code>。</li>
+        <li>匹配对象是聊天框里的<b>完整原文</b>（含频道、称号、前缀），所以装了称号插件也照样命中。</li>
+        <li>还有「自动回复 / 定时回复 / 冷却 / 消息过滤正则 / 玩家黑名单」层层把关——<b>被拉黑的人喊破喉咙也没用</b>。</li>
+      </ul>
+    </section>
+
+    <section class="blk" id="p-cmds">
+      <h4 class="sub">2.3 命令总表</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>命令（示例）</th><th>作用</th><th>回在哪</th></tr></thead>
+          <tbody>
+            <tr><td><code>[触发词] 随便说点什么</code></td><td><span>跟 AI 聊天</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[Bot]Help</code></td><td><span>完整菜单（逐行私聊）</span></td><td><span>私聊</span></td></tr>
+            <tr><td><code>[Bot]签到</code></td><td><span>每日签到领金币 / 物品，记连签天数</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[Bot]运势</code></td><td><span>查今天运势（签到后当日运势只主动显示一次）</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[触发词]今日幸运值</code></td><td><span>查今天的幸运值数值</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[触发词]好感度</code> / <code>好感度 玩家名</code></td><td><span>查自己 / 别人的好感度与等级</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[触发词]视频推荐</code></td><td><span>推 B 站视频（数量、来源由服主配，全服共用冷却）</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[触发词]出题</code> / <code>答案</code> / <code>答题记录</code></td><td><span>聊天抢答：出题、看答案、看自己答对多少</span></td><td><span>公屏 / 私聊</span></td></tr>
+            <tr><td><code>[点歌]歌名</code>（也可链接 / 歌曲 id）</td><td><span>点歌，播放数据私聊发给你</span></td><td><span>私聊</span></td></tr>
+            <tr><td><code>[点歌]停止</code> / <code>台</code> / <code>一起听</code> / <code>help</code></td><td><span>停自己的、打开点歌台、看谁在听、看用法</span></td><td><span>私聊</span></td></tr>
+            <tr><td><code>[Bot]向前</code> / <code>向后</code> / <code>向左</code> / <code>向右</code></td><td><span>让机器人走一步</span></td><td><span>无（直接动）</span></td></tr>
+            <tr><td><code>[Bot]左前</code> / <code>右后</code>…（可加 <code>2秒</code>）</td><td><span>斜向走，可指定时长</span></td><td><span>无</span></td></tr>
+            <tr><td><code>[Bot]走到 100,200</code> / <code>[Bot]停止</code></td><td><span>走到坐标 / 停下</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[Bot]聊天记录</code></td><td><span>私聊发 <code>/chat</code> 网页地址</span></td><td><span>私聊</span></td></tr>
+            <tr><td><code>/tpa 玩家</code>、<code>/home</code>、<code>/sethome</code>、<code>/sit</code>…</td><td><span>机器人能替你执行的常用动作</span></td><td><span>视服务器插件</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><code>[Bot]</code>、<code>[点歌]</code> 是字面量，服主可以改（点歌触发词在 <code>song.trigger</code>）。</p>
+    </section>
+
+    <section class="blk" id="p-song">
+      <h4 class="sub">2.4 点歌怎么才能真的听到</h4>
+      <p>玩法是<b>「谁点谁听」</b>：你点歌 → 机器人用会员账号解析出可播放直链 → <b>私聊</b>发给你 → 你的客户端 Mod 自己播放。公屏不出现点歌消息，不打扰别人。</p>
+      <div class="tags">
+        <span class="tag">Fabric 1.21.1 ~ 26.2</span>
+        <span class="tag">按 K 打开点歌台</span>
+        <span class="tag">服务端零插件</span>
+        <span class="tag gray">仅网易云音源</span>
+      </div>
+      <ol class="steps">
+        <li><span class="t">装点歌 Mod</span>：仓库 <code>mc-song-mod/</code> 里有说明与构建产物。</li>
+        <li><span class="t">游戏里按 <kbd>K</kbd></span> 打开点歌台：点歌、看正在播放、看自己点过的歌、填自己的网易云 Cookie（机器人不在线时本地兜底）、一键停止。</li>
+        <li><span class="t">机器人不在线也能听</span>：Mod 可本地自己搜（服主没关 <code>localFallback</code> 时）。</li>
+      </ol>
+      <div class="note warn"><b>只认半角 <code>[点歌]</code></b>。机器人给你的帮助消息里教的是全角 <code>【点歌】</code>——这样帮助文本不会被 Mod 当成点歌。机器人两种都认。</div>
+      <div class="note"><b>公屏上的直链看起来像乱码是正常的</b>：不少服务器会把 <code>http(s)://…</code> 整条换成 <code>[链接]</code>，Mod 就收不到直链了。所以机器人发的是<b>混淆直链</b>（<code>¤</code> 代表 http、<code>· ¦ ∶</code> 代替 <code>. / :</code>，去掉 <code>?vuutv=…</code>），Mod 收到后还原再播；末尾还会附 <code>id:&lt;歌曲id&gt;</code> 兜底。</div>
+      <ul>
+        <li><b>VIP 歌</b>取决于机器人登录的那个网易云账号，没会员就拿不到部分直链。</li>
+        <li><b>想全服一起听</b>：服主要关掉机器人侧「只放给点歌的人」，你的 Mod 配置里 <code>onlyMySong</code> 也要关掉。默认两边都开。</li>
+        <li>自建服务器且能装插件时，可以用仓库里的 <code>mc-music-bridge/</code>（ZMusic 协议）替代。</li>
+      </ul>
+    </section>
+
+    <section class="blk" id="p-daily">
+      <h4 class="sub">2.5 玩家日常能玩的四件事</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>功能</th><th>频率限制</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><span>每天签到</span></td><td><span>每天 1 次</span></td><td><span>领金币（金额区间可配）和可选物品；开了连签加成时才显示「连签更多」</span></td></tr>
+            <tr><td><span>今日运势 / 幸运值</span></td><td><span>每天 0 点刷新</span></td><td><span>运势分多档带宜/忌条目，幸运值是数值</span></td></tr>
+            <tr><td><span>好感度</span></td><td><span>聊天涨分有冷却</span></td><td><span>聊天、点歌、签到都会涨；有等级档位，查别人也行</span></td></tr>
+            <tr><td><span>视频推荐</span></td><td><span>全服共用冷却（默认 30s）</span></td><td><span>从 B 站榜单或指定收藏夹推 N 条，冷却后再点换一批新的</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="blk" id="p-quiz">
+      <h4 class="sub">2.6 聊天抢答（问答）</h4>
+      <ul>
+        <li>服主开着 <code>qa</code> 时，机器人按间隔<b>自动出题</b>，答对按配置发奖励（例如 <code>/pay {player} 100</code>）。</li>
+        <li>你也能主动让它出题，只有你能答；<code>答题记录</code> 查「答对几题 / 共几次 / 今日提问次数」。</li>
+        <li>答案支持<b>模糊匹配</b>（阈值默认 0.8），答错默认只在私聊提醒，避免公屏刷屏。</li>
+      </ul>
+    </section>
+
+    <section class="blk" id="p-etiquette">
+      <h4 class="sub">2.7 玩家侧的礼仪与红线</h4>
+      <ul>
+        <li><b>别刷屏</b>：AI 回复、好感度加、点歌解析都有冷却，疯狂刷触发词只会被限流或拉黑。</li>
+        <li><b>别让它干危险的事</b>：它会真的执行 <code>/pay</code>、<code>/home</code>、<code>/claim</code>。服主要么在 <code>commandBlock</code> 里拦掉，要么它就会照做。</li>
+        <li><b>别在聊天里塞隐私</b>：聊天会进 <code>logs/</code>，还可能进聊天记录网页。</li>
+        <li><b>它不是管理员</b>：踢人、封禁、给 OP 都要真管理员来。</li>
+      </ul>
+    </section>
+
+    <!-- ================= 服主篇 ================= -->
+    <h3 class="sec" id="owner"><span class="num">3</span>服主篇</h3>
+
+    <section class="blk" id="o-form">
+      <h4 class="sub">3.1 先选形态：三种部署方式</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>形态</th><th>适合谁</th><th>优点</th><th>代价</th></tr></thead>
+          <tbody>
+            <tr><td><span>一键安装包</span></td><td><span>只有 Windows、想尽快跑起来</span></td><td><span>内置 Python / Node 运行时与依赖，装完就能开</span></td><td><span>体积大，升级要换新版</span></td></tr>
+            <tr><td><span>源码运行</span></td><td><span>想改代码、想跑在 Linux</span></td><td><span>改动即时生效</span></td><td><span>自己装 Python 3.9+（含 tkinter，新界面还要 <code>customtkinter</code>）与 Node.js 22+</span></td></tr>
+            <tr><td><span>云主机 / 常开机器</span></td><td><span>服务器 24h 在线，希望它也在线</span></td><td><span>不掉线、可长期跑</span></td><td><span>需要图形界面（远程桌面 / VNC），公网端口自己管</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>两套界面：<code>python main.py</code> 是新 CustomTkinter 界面；<code>python main.py --legacy</code> 是旧 tkinter 界面（<b>功能最全</b>，文档转书 / 玩家资料库 / QQ 转述 / 界面美化 / 重连踢出这些页在这里）。排障时以旧界面为准更容易定位。</p>
+    </section>
+
+    <section class="blk" id="o-prep">
+      <h4 class="sub">3.2 机器、网络与账号准备</h4>
+      <ul>
+        <li><b>机器</b>：Windows 10/11 最省事；2 核 2G 起。跑 LLM 是网络 IO，不吃 CPU；磁盘留给 <code>pic_http/</code>（有上限和自动清理）与日志。</li>
+        <li><b>网络</b>：能出网访问 LLM API、皮肤站 / 微软登录、目标服务器；要给别人看聊天网页，还得有公网入口。</li>
+        <li><b>账号</b>（三选一）：离线（服务器须为非正版验证）／ LittleSkin（填站点 + OAuth Client ID / Secret / 回调端口）／ 正版微软（设备码授权一次，凭据缓存在本机）。</li>
+      </ul>
+      <div class="note danger">机器人账号<b>不要给 OP</b>，也不要跟你主号共用密码。它对外就是个普通玩家，权限越大越危险。</div>
+    </section>
+
+    <section class="blk" id="o-plans">
+      <h4 class="sub">3.3 三套现成配置方案（照着挑一套改）</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>方案</th><th>开哪些模块</th><th>AI 建议</th><th>存储</th><th>额外准备</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><b>A · 陪聊机</b><span class="muted"><br>最小可用</span></td>
+              <td><span>AI 对话 + 触发词 + 日志</span></td>
+              <td><span>便宜快模型，<code>maxTokens</code> 512，冷却 ≥ 15s</span></td>
+              <td><span>本地 SQLite</span></td>
+              <td><span>无</span></td>
+            </tr>
+            <tr>
+              <td><b>B · 社区机</b><span class="muted"><br>推荐</span></td>
+              <td><span>A + 签到 / 运势 / 问答 / 好感度 / 视频推荐 + QQ 双向往返</span></td>
+              <td><span>同上，<code>maxTokens</code> 1024，温度 0.7–0.9</span></td>
+              <td><span>SQLite；玩家多了再上 MySQL</span></td>
+              <td><span>一个 QQ 小号 + SnowLuma</span></td>
+            </tr>
+            <tr>
+              <td><b>C · 全能机</b><span class="muted"><br>内容型</span></td>
+              <td><span>B + 点歌（会员）+ 文档转书 + 聊天记录网站 + 图片外链 + 小票机</span></td>
+              <td><span>长上下文模型，<code>retryCount</code> 1–2</span></td>
+              <td><span>MySQL（多开 / 多服共享）</span></td>
+              <td><span>网易云会员、Mod 分发、域名 + 反代</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">三套都建议开：<b>命令拦截</b>（默认已开）、<b>自动重连</b>、日志保存（底层自动）。三套都别开：<code>autoeat</code>（旧遗留，误判率高）、<code>healthAlert</code> 的默认文案（带脏话，自己改）。</div>
+    </section>
+
+    <section class="blk" id="o-flow">
+      <h4 class="sub">3.4 上线 12 步</h4>
+      <ol class="steps">
+        <li><span class="t">装好并启动</span>，看到界面（新界面或 <code>--legacy</code>）。</li>
+        <li><span class="t">设置页 → 服务器</span>：地址、端口、协议版本、视距（<code>tiny</code> 最省流量）。</li>
+        <li><span class="t">登录</span>：按 3.2 选一种，点对应按钮，控制台走完流程，再点顶部「连接」。</li>
+        <li><span class="t">AI 配置</span>：提供方、API 地址、密钥、模型；看日志有没有 401 / 429。</li>
+        <li><span class="t">人格与触发词</span>：写清「它是谁、什么风格、不许做什么」；触发词从 <code>[机器人名]</code> 起步；模板可保存复用。</li>
+        <li><span class="t">玩家功能开关</span>：签到、运势、问答（题库 / 间隔 / 奖励）、好感度涨分规则。</li>
+        <li><span class="t">存储</span>：默认本地 SQLite；要多开 / 多服共享再切 MySQL（见 3.5）。</li>
+        <li><span class="t">QQ 转述</span>：装 SnowLuma 或用自带 NapCat → 填群号 → 开方向 → 连接，状态变「QQ 已连接」。</li>
+        <li><span class="t">网站接入</span>：开「启用网站 API」并设 Token；给外人看就配反代（见 3.8）。</li>
+        <li><span class="t">点歌</span>：扫码登录网易云会员 → 设触发词 / 停止词 / 文案 / 冷却 → 把 Mod 下载链接填进 <code>song.modUrl</code>。</li>
+        <li><span class="t">文档转书</span>：机器人背包备好书与笔；创造模式可勾「缺少时自动获取」。</li>
+        <li><span class="t">收尾</span>：自动重连（10s / 最多 100 次）、核对命令拦截名单、备份 <code>config.json</code>、确认没把密钥传上公开仓库。</li>
+      </ol>
+    </section>
+
+    <section class="blk" id="o-storage">
+      <h4 class="sub">3.5 存储：本地 SQLite（默认）还是 MySQL</h4>
+      <div class="note warn">这一段是最容易配错导致丢数据的地方。改之前先备份 <code>config.json</code> 与三个 <code>.db</code>。</div>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>项</th><th>本地 SQLite（<code>mode: local</code>）</th><th>网络 MySQL（<code>mode: mysql</code>）</th></tr></thead>
+          <tbody>
+            <tr><td><span>数据在哪</span></td><td><span><code>data.db</code> / <code>daily.db</code> / <code>quiz.db</code></span></td><td><span>你指定的库（默认库名 <code>aafm</code>）</span></td></tr>
+            <tr><td><span>适合</span></td><td><span>单开、单机、一个服务器</span></td><td><span>多开、多服共享、想把数据放出来备份 / 做报表</span></td></tr>
+            <tr><td><span>依赖</span></td><td><span>无</span></td><td><span><code>pymysql</code>（<code>requirements.txt</code> 已含）</span></td></tr>
+            <tr><td><span>库挂了</span></td><td><span>不受影响</span></td><td><span>启动时探测失败 → 自动回落本地并告警</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="sub">怎么切</h4>
+      <ol class="steps">
+        <li><span class="t">准备 MySQL</span>：自建或云数据库，建一个账号，给<b>建库建表权限</b>。</li>
+        <li><span class="t">设置 → 数据存储</span>：模式选 MySQL，填主机 / 端口（3306）/ 用户 / 密码 / 库名（<code>aafm</code>）/ 字符集（<code>utf8mb4</code>）/ 超时（8s）。</li>
+        <li><span class="t">点「测试连接」</span>，通过再保存。保存后<b>重启程序</b>才生效。</li>
+        <li><span class="t">看日志</span>：连上会自动 <code>CREATE DATABASE</code>、自动建表、旧表缺列自动 <code>ALTER TABLE ADD COLUMN</code>。</li>
+      </ol>
+
+      <h4 class="sub">会建哪些表</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>前缀</th><th>表</th><th>内容</th></tr></thead>
+          <tbody>
+            <tr><td><code>data_</code></td><td><span><code>kv</code> / <code>affinity</code> / <code>prompt_templates</code> / <code>qq_accounts</code> / <code>meta</code></span></td><td><span>杂项键值、好感度、提示词模板、QQ 账号</span></td></tr>
+            <tr><td><code>daily_</code></td><td><span><code>lucky</code> / <code>checkin</code> / <code>player_stats</code> / <code>checkin_rewards</code> / <code>meta</code></span></td><td><span>当日幸运值、签到、连签统计、发奖记录</span></td></tr>
+            <tr><td><code>quiz_</code></td><td><span><code>questions</code> / <code>records</code> / <code>ask_counts</code></span></td><td><span>题库、答题记录、每日提问次数</span></td></tr>
+            <tr><td><span class="muted">—</span></td><td><code>aafm_import_state</code></td><td><span>记录「本地数据是否已经搬到这个远端库」</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="sub">第一次连上会自动搬家一次</h4>
+      <ul>
+        <li>条件：远端表<b>还是空的</b>。</li>
+        <li>动作：把本地 <code>data.db</code> / <code>daily.db</code> / <code>quiz.db</code> 整表导入，<b>本地文件保留</b>（方便回滚）。</li>
+        <li>记录写在 <code>aafm_import_state</code>，只搬一次；失败下次启动重试。</li>
+        <li>想再搬一次：清掉对应记录——<b>会重复插入数据，先备份</b>。</li>
+      </ul>
+
+      <h4 class="sub">跨天轮转在 MySQL 下的差异</h4>
+      <p>本地是「整库备份 → 删 → 重建」；MySQL 下改成 <code>CREATE TABLE … LIKE …</code> 克隆出 <code>daily_checkin_bak_&lt;时间&gt;</code> 这类备份表，连签数据照旧带过去。<b>这些备份表会一直留着，定期自己清。</b></p>
+
+      <h4 class="sub">备份建议</h4>
+      <ul>
+        <li>SQLite：停机或低峰时复制三个 <code>.db</code>，或用 <code>sqlite3 x.db ".backup out.db"</code>。</li>
+        <li>MySQL：<code>mysqldump --single-transaction aafm &gt; aafm_日期.sql</code>，加进计划任务。</li>
+        <li><b>一定把 <code>config.json</code> 一起备份</b>——里面有 API Key、网易云 Cookie、QQ Token，没有它等于从零配。</li>
+      </ul>
+    </section>
+
+    <section class="blk" id="o-security">
+      <h4 class="sub">3.6 权限、安全与命令拦截</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>机制</th><th>配置段</th><th>作用</th><th>建议</th></tr></thead>
+          <tbody>
+            <tr><td><span>命令拦截</span></td><td><code>commandBlock</code></td><td><span>AI 或玩家诱导它执行 <code>/pay</code>、<code>/home</code>、<code>/claim</code> 时拦下来并回提示（支持 <code>{player}</code> <code>{cmd}</code>）</span></td><td><span>必开。默认已拦一组，按你的插件补</span></td></tr>
+            <tr><td><span>人机验证</span></td><td><code>verify</code></td><td><span>服务器有点击验证插件时自动认出并点对目标</span></td><td><span>有验证插件就开，先 <code>debug: true</code> 观察一轮</span></td></tr>
+            <tr><td><span>日志转发</span></td><td><code>logForward</code></td><td><span>把程序 <code>error</code> / <code>warn</code> 转到公屏</span></td><td><span>小服可开，人多可能刷屏</span></td></tr>
+            <tr><td><span>低血量报警</span></td><td><code>healthAlert</code></td><td><span>血量 ≤ 阈值时公屏喊一句</span></td><td><span>文案必须自己改</span></td></tr>
+            <tr><td><span>黑名单 / 过滤</span></td><td><span>玩家配置页</span></td><td><span>消息过滤正则 + 玩家黑名单</span></td><td><span>挡住刷屏和骂人的</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h4 class="sub">密钥纪律</h4>
+      <ul>
+        <li><code>config.json</code>、<code>mcai_chat.json</code>、<code>auth_profile.json</code>、<code>runtime_config.json</code>、<code>qq_runtime_config.json</code> 都在 <code>.gitignore</code> 里——里面有 <b>API Key、皮肤站 refresh token、网易云 Cookie</b>。发布任何东西前先确认没带上它们。</li>
+        <li>网易云 / B 站 Cookie 都是账号级的，截图分享界面时记得遮。</li>
+        <li>网站接口（<code>webApiToken</code>）和图片端口<b>别空 Token 裸奔在公网</b>。</li>
+      </ul>
+    </section>
+
+    <section class="blk" id="o-ops">
+      <h4 class="sub">3.7 日常运维：出问题先看哪里</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>场景</th><th>看哪里</th><th>处理</th></tr></thead>
+          <tbody>
+            <tr><td><span>机器人不动 / 不说话</span></td><td><span>日志页 + 顶部状态</span></td><td><span>掉线、被踢、登录过期；没开自动重连就手动点连接</span></td></tr>
+            <tr><td><span>AI 没回</span></td><td><span>日志里的 <code>[AI]</code> 行</span></td><td><span>401 密钥错 / 429 限流 / 超时；调超时与重试，或换模型</span></td></tr>
+            <tr><td><span>QQ 掉线</span></td><td><span>QQ 转述页状态</span></td><td><span>「QQ 受限/离线」= 疑似风控，<b>先停自动重连</b>，处理完账号再连</span></td></tr>
+            <tr><td><span>点歌没声音</span></td><td><span>日志里的歌曲日志</span></td><td><span>没登录网易云 / 会员过期 / 服务器把链接过滤了</span></td></tr>
+            <tr><td><span>签到数据重复或丢</span></td><td><span>存储日志</span></td><td><span>切库来回切，或导入记录重复；看 <code>aafm_import_state</code></span></td></tr>
+            <tr><td><span>磁盘涨得快</span></td><td><span><code>pic_http/</code>、<code>logs/</code>、备份表</span></td><td><span>调保留天数 / 总量上限，清旧备份表</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><b>升级</b>：<code>git pull</code> → <code>pip install -r requirements.txt</code> → <code>npm install</code> → 重启。跨版本升级前先备份 <code>config.json</code> 和三个 <code>.db</code>。</p>
+    </section>
+
+    <section class="blk" id="o-qq">
+      <h4 class="sub">3.8 QQ 转述与网站对接</h4>
+      <p><b>两个方向独立开关，互不牵连</b>：关掉「QQ → MC」只停止群消息进游戏，不会断开 QQ，也不影响「MC → QQ」。</p>
+      <ul>
+        <li><b>网关</b>：SnowLuma（正向 WS 默认 3001，程序会自动发现正在运行的实例并握手验证 token）或 NapCat（自带目录、支持快速登录、自动为新扫码账号写配置）。</li>
+        <li><b>QQ → MC</b>：填群号（逗号分隔，留空 = 全部群），按格式发公屏；图片 / 表情 / 语音 / 视频以占位符出现。</li>
+        <li><b>MC → QQ</b>：公屏以触发词开头（默认 <code>[sentQ]</code>）即转发；支持 <code>[sentQ:群号] 内容</code> 指定群、<code>@QQ号</code> 真艾特、冷却、成功 / 失败回执。</li>
+        <li><b>图片 / 视频外链</b>：存 <code>pic_http/</code>，走内置 HTTP 服务（默认 8765），配 <code>imagePublicBase</code> 生成公网地址；有单文件上限、剩余空间保护、保留天数、总量上限、自动清理。</li>
+        <li><b>群内工具命令</b>：工具提示词默认 <code>[AI工具]</code>，后接 <code>在线玩家</code> / <code>视频</code> / <code>音乐 歌名</code>；只回群，不转发到游戏。</li>
+      </ul>
+      <h4 class="sub">网站对接</h4>
+      <ul>
+        <li>勾「启用网站 API」并设 Token（<code>X-Token</code> / <code>Authorization: Bearer</code> / <code>?token=</code> 都认）。</li>
+        <li>接口：<code>GET /api/qq/messages</code>、<code>/api/qq/images</code>、<code>/api/qq/stream</code>（SSE 实时）、<code>/health</code>。</li>
+        <li>聊天记录网页：<a class="inline" href="/chat">/chat</a>；玩家发 <code>[Bot]聊天记录</code> 收到的就是它。</li>
+        <li>点歌接口：<code>/api/song/*</code>，Mod / 网页 / 脚本可以不经过聊天直接点歌。</li>
+        <li>反代模板在仓库 <code>docs/deploy/</code>，两种部署形态见 <code>docs/QQ图片网站接入.md</code>。</li>
+      </ul>
+    </section>
+
+    <section class="blk" id="o-cost">
+      <h4 class="sub">3.9 成本估算（量级，按自己模型的价格换算）</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>项目</th><th>量级</th><th>备注</th></tr></thead>
+          <tbody>
+            <tr><td><span>LLM 调用</span></td><td><span>每 1000 条对话几分钱到几毛</span></td><td><span>关掉「自动回复」只留「触发回复」最省</span></td></tr>
+            <tr><td><span>云主机</span></td><td><span>一台低配实例</span></td><td><span>图片视频多的话磁盘是大头</span></td></tr>
+            <tr><td><span>网易云会员</span></td><td><span>按月</span></td><td><span>只影响 VIP 歌能不能放</span></td></tr>
+            <tr><td><span>QQ 小号</span></td><td><span>免费，但有风控风险</span></td><td><span>别频繁重登、别刷屏</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="sub">3.10 故障排查速查</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>症状</th><th>可能原因</th><th>处理</th></tr></thead>
+          <tbody>
+            <tr><td><span>连不上，报版本不匹配</span></td><td><span><code>server.version</code> 填错</span></td><td><span>改成服务器支持的协议版本，或留空自动协商</span></td></tr>
+            <tr><td><span>一直被踢</span></td><td><span>反作弊 / 限制机器人 / 同 IP 多号</span></td><td><span>换节点、降视距、找服主放行</span></td></tr>
+            <tr><td><span>说话没人看见</span></td><td><span>触发词没配 / 被黑名单 / 冷却中</span></td><td><span>先用 <code>[Bot]Help</code> 自测，再看玩家配置页</span></td></tr>
+            <tr><td><span>回复重复、太啰嗦</span></td><td><span>提示词太松、<code>maxTokens</code> 太大</span></td><td><span>收紧提示词，加「不超过 30 字」这类硬约束</span></td></tr>
+            <tr><td><span>签到奖励没到账</span></td><td><span>奖励命令模板错</span></td><td><span>改成你服务器经济插件的命令与占位符</span></td></tr>
+            <tr><td><span>问答一直超时</span></td><td><span>题库太小 / 触发词冲突</span></td><td><span>补题库、调出题间隔</span></td></tr>
+            <tr><td><span>MySQL 连不上但本地正常</span></td><td><span>端口 / 防火墙 / 权限 / 库不存在</span></td><td><span>先用客户端手连一次，确认有 CREATE 权限</span></td></tr>
+            <tr><td><span>切 MySQL 后数据是空的</span></td><td><span>首次搬家失败</span></td><td><span>看日志里的导入错误，确认远端表为空再重启</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= 配置 ================= -->
+    <section class="blk" id="config">
+      <h3 class="sec"><span class="num">4</span>配置速查（<code>config.json</code>）</h3>
+      <p>界面能改的优先用界面改（会校验并原子保存）；下面这些键名用于手改、脚本或排障。<b>手改前先备份。</b></p>
+
+      <h4 class="sub">server</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>键</th><th>默认</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>host</code> / <code>port</code></td><td><span>— / 25565</span></td><td><span>服务器地址与端口</span></td></tr>
+            <tr><td><code>version</code></td><td><code>1.20</code></td><td><span>协议版本，填错会连不上</span></td></tr>
+            <tr><td><code>viewDistance</code></td><td><code>tiny</code></td><td><span>视距，越小越省带宽</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="sub">auth</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>键</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>type</code></td><td><span><code>offline</code> / <code>littleskin</code> / <code>msa</code></span></td></tr>
+            <tr><td><code>username</code></td><td><span>机器人玩家名</span></td></tr>
+            <tr><td><code>site</code> / <code>clientId</code> / <code>clientSecret</code> / <code>redirectPort</code></td><td><span>LittleSkin OAuth 参数</span></td></tr>
+            <tr><td><code>profilesFolder</code></td><td><span>正版凭据缓存目录（默认 <code>~/.minecraft/nmp-cache</code>）</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="sub">llm</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>键</th><th>默认</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>provider</code></td><td><code>openai</code></td><td><span><code>openai</code>（兼容格式）/ <code>anthropic</code></span></td></tr>
+            <tr><td><code>baseUrl</code> / <code>apiKey</code> / <code>model</code></td><td><span>—</span></td><td><span>端点、密钥、模型名</span></td></tr>
+            <tr><td><code>temperature</code></td><td><code>0.7</code></td><td><span>越高越跳脱</span></td></tr>
+            <tr><td><code>maxTokens</code></td><td><code>1024</code></td><td><span>单条回复上限，省钱的关键</span></td></tr>
+            <tr><td><code>timeoutSeconds</code> / <code>retryCount</code></td><td><code>30</code> / <code>1</code></td><td><span>超时与重试</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="sub">storage</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>键</th><th>默认</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>mode</code></td><td><code>local</code></td><td><span><code>local</code> 或 <code>mysql</code></span></td></tr>
+            <tr><td><code>mysqlHost</code> / <code>mysqlPort</code></td><td><span><code>127.0.0.1</code> / <code>3306</code></span></td><td><span>非法端口会回落 3306</span></td></tr>
+            <tr><td><code>mysqlUser</code> / <code>mysqlPassword</code> / <code>mysqlDatabase</code></td><td><span><code>root</code> / — / <code>aafm</code></span></td><td><span>账号与库名</span></td></tr>
+            <tr><td><code>mysqlCharset</code></td><td><code>utf8mb4</code></td><td><span>中文与 emoji 必须 utf8mb4</span></td></tr>
+            <tr><td><code>mysqlTimeoutSeconds</code></td><td><code>8</code></td><td><span>连接超时</span></td></tr>
+            <tr><td><code>mysqlAutoCreateDatabase</code></td><td><code>true</code></td><td><span>库不存在时自动建</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="sub">qq</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>键</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>framework</code></td><td><span><code>snowluma</code> / <code>napcat</code>，两套配置各存一份，互不影响</span></td></tr>
+            <tr><td><code>mode</code> / <code>url</code> / <code>accessToken</code></td><td><span>正向 WS 地址与 Token，或反向监听</span></td></tr>
+            <tr><td><code>groups</code></td><td><span>要转的群号，留空 = 全部</span></td></tr>
+            <tr><td><code>qqToMcEnabled</code> / <code>mcToQqEnabled</code></td><td><span>两个方向独立的开关</span></td></tr>
+            <tr><td><code>mcTrigger</code> / <code>mcTargetGroup</code> / <code>mcCooldownSeconds</code></td><td><span>MC → QQ 的触发词、目标群、冷却</span></td></tr>
+            <tr><td><code>imageAsLink</code> / <code>imagePublicBase</code> / <code>imageHttpPort</code></td><td><span>图片视频外链</span></td></tr>
+            <tr><td><code>webApiEnabled</code> / <code>webApiToken</code></td><td><span>网站接口开关与鉴权</span></td></tr>
+            <tr><td><code>mediaMaxMB</code> / <code>mediaKeepDays</code> / <code>mediaMaxTotalMB</code></td><td><span>媒体上限与清理</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="sub">misc（玩家玩法 + 小票机）</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>键</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td><code>checkinEnabled</code> / <code>checkinMoneyMin</code> / <code>checkinMoneyMax</code></td><td><span>签到开关与金币区间</span></td></tr>
+            <tr><td><code>checkinMoneyCmd</code> / <code>checkinItemCmd</code></td><td><span>发奖命令模板（<code>{player}</code> <code>{value}</code> <code>{item}</code> <code>{count}</code>）</span></td></tr>
+            <tr><td><code>fortuneEnabled</code> / <code>fortuneLevelWeights</code> / <code>fortuneYiPool</code> / <code>fortuneJiPool</code></td><td><span>运势档位权重与宜忌池</span></td></tr>
+            <tr><td><code>luckEnabled</code> / <code>luckMax</code></td><td><span>幸运值开关与上限</span></td></tr>
+            <tr><td><code>videoEnabled</code> / <code>videoSource</code> / <code>videoCount</code> / <code>videoCooldownSeconds</code></td><td><span>来源 <code>anime</code>（番剧榜，默认）/ <code>home</code> / <code>hot</code> / <code>rank</code> / <code>fav</code>（需 Cookie）</span></td></tr>
+            <tr><td><code>massGapSeconds</code> / <code>massSkipSelf</code></td><td><span>群发的间隔与是否跳过自己</span></td></tr>
+            <tr><td><code>mcChatPrint*</code></td><td><span>小票机：开关、打印机名、纸宽、每分钟上限、只看预览</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h4 class="sub">其它段落一句话版</h4>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>段</th><th>一句话</th></tr></thead>
+          <tbody>
+            <tr><td><code>song</code></td><td><span><code>trigger</code>、<code>stopWord</code>、<code>privatePlay</code>（谁点谁听）、<code>instantPlay</code>（插播）、<code>modUrl</code>、<code>neteaseCookie</code></span></td></tr>
+            <tr><td><code>affinity</code></td><td><span><code>chatGain</code> / <code>chatCooldownSeconds</code> / <code>songGain</code> / <code>dailyGain</code></span></td></tr>
+            <tr><td><code>qa</code></td><td><span>聊天抢答：出题间隔、每日提问次数、奖励命令数组、模糊阈值、文案模板</span></td></tr>
+            <tr><td><code>quiz</code></td><td><span>旧版答题（题库存 <code>questionBank.json</code>），一般不用</span></td></tr>
+            <tr><td><code>chatlog</code></td><td><span>聊天记录网页：关键词、是否只记关键词、最大条数、页面标题、颜色码</span></td></tr>
+            <tr><td><code>docBook</code></td><td><span><code>pageLines</code>（≤14）、<code>pagesPerBook</code>（≤100）、<code>pageChars</code>（1024）、签名模板 <code>{number}</code></span></td></tr>
+            <tr><td><code>reconnect</code></td><td><span>延迟、最大次数、被踢后 <code>/lobby</code>、在线检测、保活重试</span></td></tr>
+            <tr><td><code>verify</code></td><td><span>人机验证：标题关键词、多数票阈值、最多目标数、点击延迟</span></td></tr>
+            <tr><td><code>commandBlock</code></td><td><span>危险命令名单与提示文案</span></td></tr>
+            <tr><td><code>logForward</code> / <code>healthAlert</code> / <code>appearance</code> / <code>roster</code> / <code>autoeat</code></td><td><span>日志转发 / 低血量报警 / 界面美化 / 玩家资料库 / 自动进食（默认关，不建议开）</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= FAQ ================= -->
+    <section class="blk" id="faq">
+      <h3 class="sec"><span class="num">5</span>常见问题</h3>
+      <h4 class="sub">能不能同时连两个服务器？</h4>
+      <p>一个实例连一个服务器。要两个服就在两台机器（或两个目录 + 两个库）各跑一份；共享数据就都指向同一个 MySQL 库。</p>
+      <h4 class="sub">机器人会被封吗？</h4>
+      <p>会被服务器踢、被反作弊拦、被 QQ 风控。它对服务器来说就是个普通玩家，行为太机械（长时间不动、刷屏、频繁重登）容易触发风控。<b>别用主号，别给它权限。</b></p>
+      <h4 class="sub">能不能不用 AI，只当签到 / 点歌机？</h4>
+      <p>能。<code>llm</code> 留空，只开 <code>misc</code> 与 <code>song</code>，不触发就不花钱。</p>
+      <h4 class="sub">玩家看到「乱码」直链，是坏了吗？</h4>
+      <p>不是，那是故意混淆的，Mod 会还原。原因见 <a class="inline" href="#p-song">2.4</a>。</p>
+      <h4 class="sub">MySQL 模式能两台机器共用一个库吗？</h4>
+      <p>可以，但要保证<b>只有一台在跑跨天轮转</b>，否则备份表和重置会互相打架。</p>
+      <h4 class="sub">更新会不会覆盖我的配置？</h4>
+      <p><code>config.json</code> 不在版本控制里，<code>git pull</code> 不会动它。但新增字段会按默认值补——更新后去各页看一眼有没有新开关。</p>
+      <h4 class="sub">日志能留多久？</h4>
+      <p><code>logs/</code> 按天分文件，程序不会自动删，自己定期清。聊天记录网页另有一份，受 <code>chatlog.maxEntries</code> 限制。</p>
+    </section>
+
+    <!-- ================= 链接 ================= -->
+    <section class="blk" id="links">
+      <h3 class="sec"><span class="num">6</span>相关文档</h3>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>文档</th><th>内容</th></tr></thead>
+          <tbody>
+            <tr><td><span>仓库 <code>README.md</code> / <code>README_EN.md</code></span></td><td><span>功能清单、安装、最近两次更新</span></td></tr>
+            <tr><td><code>docs/help-player.md</code></td><td><span>给玩家看的精简说明书（游戏内 <code>[提示词]帮助</code> 的完整版）</span></td></tr>
+            <tr><td><code>docs/更新日志.md</code> / <code>更新日志_EN.md</code></td><td><span>v0.3.10 及更早的历史更新</span></td></tr>
+            <tr><td><code>docs/QQ图片网站接入.md</code></td><td><span>QQ 图片 / 消息发布到网站的部署形态与反代模板</span></td></tr>
+            <tr><td><code>docs/how to use QSP(...).md</code></td><td><span>QQ 图片发到 MC 的完整操作</span></td></tr>
+            <tr><td><code>docs/TODO.md</code></td><td><span>逐条改动记录与踩坑</span></td></tr>
+            <tr><td><code>mc-song-mod/README.md</code></td><td><span>点歌客户端 Mod（安装、配置、编译）</span></td></tr>
+            <tr><td><code>mc-music-bridge/README.md</code></td><td><span>ZMusic 服务端插件方案</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="noresult">没有匹配的内容，换个词试试（例如「签到」「MySQL」「触发词」）。</div>
+    </section>
+
+    <footer class="foot">
+      <span>AI Helper In Minecraft · 使用百科 · 由项目内置 Python HTTP 服务在 <code>/wiki</code> 提供</span>
+      <span><a href="/chat">聊天记录</a> · <a href="#intro">回到顶部</a></span>
+    </footer>
+  </main>
+</div>
+
+<div class="toTop" id="toTop" title="回到顶部" role="button" tabindex="0">↑</div>
+
+<script>
+(function () {
+  // ---------- 目录高亮 ----------
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll('#tocList a'));
+  var targets = tocLinks.map(function (a) {
+    var id = a.getAttribute('href').slice(1);
+    return document.getElementById(id);
+  });
+  function setActive(id) {
+    tocLinks.forEach(function (a) {
+      a.classList.toggle('on', a.getAttribute('href') === '#' + id);
+    });
+  }
+  if ('IntersectionObserver' in window) {
+    var visible = {};
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        visible[e.target.id] = e.isIntersecting ? e.intersectionRatio : 0;
+      });
+      var best = null, bestRatio = 0;
+      Object.keys(visible).forEach(function (k) {
+        if (visible[k] > bestRatio) { bestRatio = visible[k]; best = k; }
+      });
+      if (best) setActive(best);
+    }, { rootMargin: '-90px 0px -55% 0px', threshold: [0, 0.15, 0.4, 0.8] });
+    targets.forEach(function (el) { if (el) io.observe(el); });
+  }
+
+  // ---------- 搜索：过滤内容块 + 过滤目录 ----------
+  var q = document.getElementById('q');
+  var blocks = Array.prototype.slice.call(document.querySelectorAll('section.blk'));
+  var tocItems = Array.prototype.slice.call(document.querySelectorAll('#tocList li'));
+  var noresult = document.querySelector('.noresult');
+  var total = blocks.length;
+  function norm(s) { return (s || '').toLowerCase().replace(/\s+/g, ''); }
+  function apply() {
+    var kw = norm(q.value);
+    document.body.classList.toggle('searching', !!kw);
+    if (!kw) {
+      blocks.forEach(function (b) { b.classList.remove('hit-off'); });
+      tocItems.forEach(function (li) { li.classList.remove('hidden'); });
+      return;
+    }
+    var hits = 0;
+    blocks.forEach(function (b) {
+      var on = norm(b.textContent).indexOf(kw) >= 0;
+      b.classList.toggle('hit-off', !on);
+      if (on) hits++;
+    });
+    // 目录：命中块的链接保留；分组标题按是否还有子项决定是否显示
+    var groups = document.querySelectorAll('#tocList .grp');
+    tocItems.forEach(function (li) {
+      var a = li.querySelector('a');
+      if (!a) { return; }
+      var id = a.getAttribute('href').slice(1);
+      var el = document.getElementById(id);
+      var on = !el || !el.classList.contains('hit-off');
+      li.classList.toggle('hidden', !on);
+    });
+    Array.prototype.forEach.call(groups, function (g) {
+      var any = false, n = g.nextElementSibling;
+      while (n && !n.classList.contains('grp')) {
+        if (n.tagName === 'LI' && !n.classList.contains('hidden')) { any = true; break; }
+        n = n.nextElementSibling;
+      }
+      g.classList.toggle('hidden', !any);
+    });
+    if (noresult) {
+      noresult.textContent = hits
+        ? '匹配到 ' + hits + ' 个段落，已只显示命中内容（清空搜索恢复全部）。'
+        : '没有匹配的内容，换个词试试（例如「签到」「MySQL」「触发词」）。';
+    }
+  }
+  q.addEventListener('input', apply);
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { q.value = ''; apply(); q.blur(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && document.activeElement !== q) {
+      e.preventDefault();
+      q.focus();
+      q.select();
+    }
+  });
+
+  // ---------- 回到顶部 ----------
+  var btn = document.getElementById('toTop');
+  function onScroll() { btn.classList.toggle('show', window.scrollY > 620); }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+  btn.addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  btn.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); btn.click(); }
+  });
+})();
+</script>
+</body>
+</html>
