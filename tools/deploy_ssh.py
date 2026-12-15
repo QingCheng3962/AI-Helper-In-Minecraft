@@ -15,7 +15,7 @@
 用法::
 
     set AHIM_SSH_PASS=xxxx                      # 远端 Administrator 的密码
-    python tools/deploy_ssh.py --host 192.168.1.100 --target "C:\\Users\\Administrator\\Desktop\\AI Helper In Minecraft v0.4.1" --restart
+    python tools/deploy_ssh.py --host 192.168.1.100 --target "C:\\Users\\Administrator\\Desktop\\AI Helper In Minecraft v0.4.2" --restart
 
     # 如远端主机公钥不在默认 known_hosts 里，先 ssh-keyscan 或显式指定：
     set AHIM_SSH_KNOWN_HOSTS=C:\\Users\\HI\\.ssh\\known_hosts

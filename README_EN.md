@@ -2,7 +2,7 @@
 
 # AI Helper In Minecraft
 
-**Current version: v0.4.1** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
+**Current version: v0.4.2** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
 
 A "client-less" Minecraft AI player: it never opens the game itself. A GUI drives a mineflayer engine to join a server, and a large language model powers the in-game chat behaviour.
 
@@ -38,7 +38,15 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 
 ## Changelog
 
-> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **Only the two latest releases are kept here** (v0.4.1 and v0.4.0); everything from v0.3.10-fixed back to v0.1.0 lives in [docs/更新日志_EN.md](docs/更新日志_EN.md) (Chinese: [docs/更新日志.md](docs/更新日志.md)). Historical labels were rewritten as `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2` (the last two are display-only, not valid SemVer; old tags and published releases stay untouched).
+> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **Only the two latest releases are kept here** (v0.4.2 and v0.4.1); everything from v0.3.10-fixed back to v0.1.0 lives in [docs/更新日志_EN.md](docs/更新日志_EN.md) (Chinese: [docs/更新日志.md](docs/更新日志.md)). Historical labels were rewritten as `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2` (the last two are display-only, not valid SemVer; old tags and published releases stay untouched).
+
+### v0.4.2
+
+- **CustomTkinter settings parity**: the Settings / AI / Player / Document-to-book / Songs / QQ relay / Reconnect / Misc tabs now expose every field the legacy UI has, and saving no longer resets them to defaults. Also fixed the AI master switch getting out of sync with the top bar, the legacy UI launcher, and trigger-word parsing for the default regex.
+- **Chat-log deduplication and pagination**: the dedupe key now includes source (player / server) and speaker, so identical lines from different players or announcements are kept; `/chat/data` returns the oldest unread batch and keeps advancing its cursor when a burst exceeds the limit, so messages are no longer skipped.
+- **Unified artefact names**: the installer and local mod build only accept `AI-Helper-In-Minecraft-<version>-Client-<game version>.jar`; docs now state Minecraft 1.21.1 ~ 26.2 and the 26.x notes correctly mention the in-game song GUI.
+- **Safer deployment script**: SSH now enforces `known_hosts` host-key verification, and scheduled tasks no longer pass the password through `/ru` / `/rp`.
+- Tests: 242 Python tests pass (new regressions cover config round-tripping, chat pagination / dedupe, installer naming and SSH verification).
 
 ### v0.4.1
 
@@ -48,16 +56,6 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 - **Credentials live in `.env`**: `STUDIO_USER` / `STUDIO_PASSWORD` (optionally `STUDIO_SECRET` for the session signing key); edits apply on the next request, no restart. The session is an HttpOnly signed cookie, every form carries a server-issued CSRF token, and an IP with 5 failures in 10 minutes is locked out — **all checks run in the Python backend; the front-end JS does none**, so editing the page cannot bypass them.
 - **Fabric client log parsing fixed**: only lines containing `[CHAT]` count as chat, so `Sodium:`, `Homepage: https://…` and `Created: …-atlas` are no longer misread as player messages.
 - Tests: 233 Python tests pass (7 new ones cover server hit words, custom hit words, cross-day placement, approve/reject and CSRF / unauthorised access).
-
-### v0.4.0
-
-- **Switchable data storage**: a new "Data storage" block in the settings offers **local SQLite (default, unchanged behaviour)** or **network MySQL**. For MySQL, fill in host / port / user / password / database / charset, verify with "Test connection", then save and restart.
-- **Database, tables and columns created automatically**: a missing MySQL database is created with `CREATE DATABASE`; the three datasets are created with the `data_` / `daily_` / `quiz_` prefixes (check-in, fortune, affinity, quiz, KV, prompt templates and QQ accounts all included), and missing columns are added with `ALTER TABLE ADD COLUMN`.
-- **One-time import of local data**: when the remote tables are empty on first connect, the existing `data.db` / `daily.db` / `quiz.db` are copied over once (local files are kept, the result is recorded in `aafm_import_state`, and a failed run retries on the next start).
-- **MySQL daily rotation**: instead of "back up the file and start a new database", the daily tables are cloned with `CREATE TABLE … LIKE …` into `daily_checkin_bak_<time>` etc., and `player_stats` (streaks) still carries over.
-- **Failures never block startup**: if the MySQL probe fails, this run falls back to local SQLite and the reason is logged.
-- **P0–P2 audit fixes**: the `chatlog` / `qa` config sections are read back after saving (they used to reset on restart); clearing the chat keywords no longer refills them with defaults; the port-scanner thread no longer raises `NameError`; multiple-choice answers stored as an array (e.g. `["B"]`) are scored correctly; the `date` parameter of `/chat`, `/chat/download` and `/chat/data` is validated; dead code and a duplicated Node-side `end` report were removed.
-- Dependencies: optional `pymysql` (MySQL mode only, now in `requirements.txt` and the installer runtime); new `tests/test_dbbackend.py` (24 tests) plus storage config tests — 215 Python and 58 Node tests pass.
 
 ## Project Layout
 
