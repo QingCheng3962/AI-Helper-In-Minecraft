@@ -11,7 +11,8 @@ from pathlib import Path
 
 from aafm_py.chatlog import ChatLogStore
 from aafm_py.chat_review import ChatPendingStore
-from aafm_py.photo_server import PhotoServer, PHOTO_DIR, parse_chat_log
+from aafm_py.photo_server import (PhotoServer, PHOTO_DIR, build_chat_day_html,
+                                  parse_chat_log)
 
 
 class ChatLogStoreTest(unittest.TestCase):
@@ -180,6 +181,17 @@ class WebPagesTest(unittest.TestCase):
 
 
 class ParseChatLogTest(unittest.TestCase):
+    def test_mc_html_hex_and_legacy_x(self):
+        from aafm_py.photo_server import _mc_html
+        html = _mc_html('&#a39c8f甲&r乙&x&a&3&9&c&8&f丙')
+        self.assertIn('color:#a39c8f', html)
+        self.assertIn('>甲</span>', html)
+        self.assertIn('>乙', html)
+        self.assertIn('color:#a39c8f', html)
+        self.assertIn('>丙</span>', html)
+        self.assertNotIn('&#', html)
+        self.assertNotIn('&x', html)
+
     def test_common_formats(self):
         items = parse_chat_log(
             '[12:00:01] <Steve> 你好\n'
@@ -202,6 +214,17 @@ class ParseChatLogTest(unittest.TestCase):
     def test_color_codes_kept(self):
         items = parse_chat_log('[12:00:00] <Steve> §a绿色文本', '2026-12-13')
         self.assertEqual(items[0]['text'], '§a绿色文本')
+
+    def test_hex_color_codes_kept(self):
+        items = parse_chat_log('[12:00:00] <Steve> &#a39c8f十六进制文本', '2026-12-13')
+        self.assertEqual(items[0]['text'], '&#a39c8f十六进制文本')
+        page = build_chat_day_html('2026-12-13', [{
+            'id': 1, 'kind': 'player', 'player': 'Steve',
+            'text': '&#a39c8f十六进制文本&r普通', 't': 1.0,
+        }]).decode('utf-8')
+        self.assertIn('color:#a39c8f', page)
+        self.assertIn('十六进制文本', page)
+        self.assertIn('普通', page)
 
     def test_fabric_client_log(self):
         """真实客户端日志：行首带 [Render thread/INFO]，聊天行再套 [CHAT] 与服务器时间。"""

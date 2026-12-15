@@ -81,7 +81,10 @@ def _resolve_llm_endpoint(provider: str, base: str) -> str:
     return b + '/chat/completions'
 
 
-_MC_COLOR_RE = re.compile(r'(?:&|§)[0-9a-fk-orA-FK-OR]|(?:&|§)x(?:[0-9a-fA-F](?:&|§)?){6}')
+_MC_COLOR_RE = re.compile(
+    r'(?:&|§)x(?:[&§]?[0-9a-fA-F]){6}'
+    r'|(?:&|§)#[0-9a-fA-F]{6}'
+    r'|(?:&|§)[0-9a-fk-orA-FK-OR]')
 
 # qq_engine.js 用私有区字符标记「真图片/真视频」，避免群友在正文里打
 # ``[图片]`` / ``[视频]`` 时把真正的链接“吃掉”。
@@ -3245,8 +3248,8 @@ class Controller:
             raw_text = str(text or '').strip()
             if not raw_text:
                 return
-            # 关键词匹配时先去掉颜色代码，避免 &a[Bot] 被当成两个词
-            plain = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', raw_text, flags=re.I).strip()
+            # 关键词匹配时先去掉颜色代码，避免 &a[Bot] / &#a39c8f 被当成正文
+            plain = _strip_mc_codes(raw_text).strip()
             if not plain:
                 return
             if kind == 'server':

@@ -60,10 +60,15 @@ _LINE_ANGLE = re.compile(r'^<(?P<name>[^<>]{1,24})>\s*(?P<text>.+)$')
 # 否则「新题目: xxx」「余额: ¥1」这类系统提示会被误判成玩家发言。
 _LINE_COLON = re.compile(r'^(?P<name>[A-Za-z0-9_]{3,16})\s*[:：»]\s*(?P<text>.+)$')
 _LINE_TAG = re.compile(r'^\[(?P<tag>[^\]]{0,40})\]\s*:?\s*(?P<rest>.*)$')
-_COLOR_RE = re.compile(r'[§&][0-9a-fk-orA-FK-OR]')
-_LEAD_COLOR_RE = re.compile(r'^(?:[§&][0-9a-fk-orA-FK-OR])+')
+_MC_COLOR_PATTERN = (
+    r'(?:[&§]#[0-9a-fA-F]{6}'
+    r'|[&§]x(?:[&§]?[0-9a-fA-F]){6}'
+    r'|[&§][0-9a-fk-orA-FK-OR])'
+)
+_COLOR_RE = re.compile(_MC_COLOR_PATTERN)
+_LEAD_COLOR_RE = re.compile(r'^(?:' + _MC_COLOR_PATTERN + r')+')
 _INNER_PREFIX_RE = re.compile(
-    r'^(?:[§&][0-9a-fk-orA-FK-OR])*\[\d{1,2}:\d{2}(?::\d{2})?\]\s*(?:[§&][0-9a-fk-orA-FK-OR])*')
+    r'^(?:' + _MC_COLOR_PATTERN + r')*\[\d{1,2}:\d{2}(?::\d{2})?\]\s*(?:' + _MC_COLOR_PATTERN + r')*')
 _SERVER_NAMES = {'server', '服务器', '[server]', 'server thread'}
 # 服务器公告的「命中词」：出现这些前缀/词的聊天行算服务器消息（玩家发言不需要命中）
 DEFAULT_SERVER_HIT_WORDS = ('[权力宝石]', '[教育部]', '[Server]', '[+]', '[-]', 'joined')
@@ -121,7 +126,8 @@ def _chat_split_rest(rest: str, allow_colon: bool = True):
 
 
 def _has_chat_content(text: str) -> bool:
-    return len(re.findall(r'[0-9A-Za-z\u4e00-\u9fff]', text or '')) >= 2
+    plain = _COLOR_RE.sub('', str(text or ''))
+    return len(re.findall(r'[0-9A-Za-z\u4e00-\u9fff]', plain)) >= 2
 
 
 def hits_server_word(text: str, words=None) -> bool:
@@ -524,12 +530,17 @@ _CHAT_JS = """
       out+=st?'<span style="'+st+'">'+mcEsc(buf)+'</span>':mcEsc(buf);
       buf='';
     }
-    var re=/[&\u00a7]([0-9a-fk-or])/gi,m,last=0;
+    var re=/[&\u00a7]#[0-9a-f]{6}|[&\u00a7]x(?:[&\u00a7]?[0-9a-f]){6}|[&\u00a7][0-9a-fk-or]/gi,m,last=0;
     while((m=re.exec(text))){
       buf+=text.slice(last,m.index);
       flush();
-      var c=m[1].toLowerCase();
-      if(colors[c]){color=colors[c];bold=italic=under=strike=false;}
+      var token=m[0], c=token.charAt(1).toLowerCase();
+      if(token.charAt(1)==='#'){
+        color='#'+token.slice(2).toLowerCase();bold=italic=under=strike=false;
+      } else if(c==='x'){
+        var hx=token.slice(2).replace(/[^0-9a-f]/gi,'');
+        if(hx.length>=6){color='#'+hx.slice(0,6).toLowerCase();bold=italic=under=strike=false;}
+      } else if(colors[c]){color=colors[c];bold=italic=under=strike=false;}
       else if(c==='l')bold=true;
       else if(c==='o')italic=true;
       else if(c==='n')under=true;
@@ -671,34 +682,32 @@ _MC_COLORS = {
 }
 
 
+def _mc_color_name(code: str) -> str:
+    """颜色码（&#rrggbb / &x&r... / &a）→ CSS 颜色，格式码返回空串。"""
+    token = str(code or '')
+    if len(token) < 2:
+        return ''
+    if token[1] == '#':
+        return '#' + token[2:8].lower()
+    if token[1].lower() == 'x':
+        digits = re.findall(r'[0-9a-fA-F]', token[2:])
+        if len(digits) >= 6:
+            return '#' + ''.join(digits[:6]).lower()
+        return ''
+    return _MC_COLORS.get(token[1].lower(), '')
+
+
 def _mc_html(value) -> str:
-    """把 Minecraft &/§ 颜色代码还原成 HTML（先转义，再包 span）。"""
+    """把 Minecraft &/§ 颜色代码（含 &#rrggbb / &x&r...）还原成 HTML。"""
     import html as _html
     text = str(value if value is not None else '')
-    parts = re.split(r'([&§][0-9a-fk-orA-FK-OR])', text)
     out = []
     color = ''
     bold = italic = under = strike = False
-    for part in parts:
-        if not part:
-            continue
-        if len(part) == 2 and part[0] in '&§':
-            code = part[1].lower()
-            if code in _MC_COLORS:
-                color = _MC_COLORS[code]
-                bold = italic = under = strike = False
-            elif code == 'l':
-                bold = True
-            elif code == 'o':
-                italic = True
-            elif code == 'n':
-                under = True
-            elif code == 'm':
-                strike = True
-            elif code == 'r':
-                color = ''
-                bold = italic = under = strike = False
-            continue
+
+    def emit(chunk):
+        if not chunk:
+            return
         styles = []
         if color:
             styles.append('color:' + color)
@@ -710,10 +719,36 @@ def _mc_html(value) -> str:
             styles.append('text-decoration:underline')
         if strike:
             styles.append('text-decoration:line-through')
+        escaped = _html.escape(chunk)
         if styles:
-            out.append('<span style="%s">%s</span>' % (';'.join(styles), _html.escape(part)))
+            out.append('<span style="%s">%s</span>' % (';'.join(styles), escaped))
         else:
-            out.append(_html.escape(part))
+            out.append(escaped)
+
+    pos = 0
+    for m in _COLOR_RE.finditer(text):
+        if m.start() > pos:
+            emit(text[pos:m.start()])
+        token = m.group(0)
+        code = token[1].lower()
+        is_color = token[1] == '#' or code == 'x' or code in _MC_COLORS
+        if is_color:
+            color = _mc_color_name(token)
+            bold = italic = under = strike = False
+        elif code == 'l':
+            bold = True
+        elif code == 'o':
+            italic = True
+        elif code == 'n':
+            under = True
+        elif code == 'm':
+            strike = True
+        elif code == 'r':
+            color = ''
+            bold = italic = under = strike = False
+        pos = m.end()
+    if pos < len(text):
+        emit(text[pos:])
     return ''.join(out)
 
 
@@ -920,7 +955,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
                  'var color="",bold=false,italic=false,under=false,strike=false,out="",buf="";'
                  'function style(){var s=[];if(color)s.push("color:"+color);if(bold)s.push("font-weight:700");if(italic)s.push("font-style:italic");if(under)s.push("text-decoration:underline");if(strike)s.push("text-decoration:line-through");return s.join(";");}'
                  'function flush(){if(!buf)return;var st=style();var q=String.fromCharCode(34);out+=st?("<span style="+q+st+q+">"+mcEsc(buf)+"</span>"):mcEsc(buf);buf="";}'
-                 'var re=/[&\\u00a7]([0-9a-fk-or])/gi,m,last=0;while((m=re.exec(text))){buf+=text.slice(last,m.index);flush();var c=m[1].toLowerCase();if(colors[c]){color=colors[c];bold=italic=under=strike=false;}else if(c==="l")bold=true;else if(c==="o")italic=true;else if(c==="n")under=true;else if(c==="m")strike=true;else if(c==="r"){color="";bold=italic=under=strike=false;}last=re.lastIndex;}buf+=text.slice(last);flush();return out;}'
+                 'var re=/[&\\u00a7]#[0-9a-f]{6}|[&\\u00a7]x(?:[&\\u00a7]?[0-9a-f]){6}|[&\\u00a7][0-9a-fk-or]/gi,m,last=0;while((m=re.exec(text))){buf+=text.slice(last,m.index);flush();var token=m[0],c=token.charAt(1).toLowerCase();if(token.charAt(1)==="#"){color="#"+token.slice(2).toLowerCase();bold=italic=under=strike=false;}else if(c==="x"){var hx=token.slice(2).replace(/[^0-9a-f]/gi,"");if(hx.length>=6){color="#"+hx.slice(0,6).toLowerCase();bold=italic=under=strike=false;}}else if(colors[c]){color=colors[c];bold=italic=under=strike=false;}else if(c==="l")bold=true;else if(c==="o")italic=true;else if(c==="n")under=true;else if(c==="m")strike=true;else if(c==="r"){color="";bold=italic=under=strike=false;}last=re.lastIndex;}buf+=text.slice(last);flush();return out;}'
                  'function add(m){var el=document.createElement("div");el.className="msg kind-"+(m.kind||"player");'
                  'var h=0,src=String(m.tag||m.player||"");for(var i=0;i<src.length;i++){h=(h*31+src.charCodeAt(i))>>>0;}'
                  'el.style.setProperty("--h",String(h%%360));'
