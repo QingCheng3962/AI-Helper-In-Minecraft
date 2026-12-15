@@ -94,9 +94,9 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 ├─ mc-song-mod/           # Client song mod (Fabric 1.21.1–26.2, one source tree, many versions)
 │  ├─ src/main/java/...   #   Shared: config / NetEase search / player (JLayer) / volume
 │  ├─ src/legacy/java/... #   1.21.x (mojmap + remapped Loom, in-game song GUI)
-│  ├─ src/modern/java/... #   26.x (unobfuscated + Java 25, no GUI)
+│  ├─ src/modern/java/... #   26.x (unobfuscated + Java 25, in-game song GUI)
 │  ├─ build_all.ps1       #   Build every 1.21.1–26.2 jar in one go
-│  └─ dist/               #   Song_<project version>_<game version>.jar
+│  └─ dist/               #   AI-Helper-In-Minecraft-<Mod version>-Client-<game version>.jar
 ├─ mc-music-bridge/       # Optional server plugin for servers you control: ZMusicBridge
 │  ├─ src/main/java/...   #   zmusic:packet encoding + NetEase search + request logic
 │  └─ dist/               #   Built ZMusicBridge-1.0.0.jar

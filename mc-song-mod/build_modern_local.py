@@ -31,7 +31,19 @@ MERGED = {
     '26.1.2': MOD / '.gradle/loom-cache/minecraftMaven/net/minecraft/minecraft-merged-e132aec792/26.1.2/minecraft-merged-e132aec792-26.1.2.jar',
     '26.2': MOD / '.gradle/loom-cache/minecraftMaven/net/minecraft/minecraft-merged-a8e9c7b123/26.2/minecraft-merged-a8e9c7b123-26.2.jar',
 }
-MOD_VERSION = '0.1.0'
+def _read_mod_version() -> str:
+    props = MOD / 'gradle.properties'
+    try:
+        for line in props.read_text(encoding='utf-8').splitlines():
+            m = re.match(r'^\s*mod_version\s*=\s*(\S+)', line)
+            if m:
+                return m.group(1).strip()
+    except OSError:
+        pass
+    return '0.3.10-fixed'
+
+
+MOD_VERSION = _read_mod_version()
 JLAYER = MOD / 'build/processIncludeJars/jlayer-1.0.1-1.jar'
 
 
@@ -137,7 +149,7 @@ def build(version: str) -> bool:
     mod_json['depends']['java'] = '>=25'
     mod_json['jars'] = [{'file': 'META-INF/jars/' + JLAYER.name}]
 
-    out = MOD / 'dist' / ('Song_%s_%s.jar' % (MOD_VERSION, version))
+    out = MOD / 'dist' / ('AI-Helper-In-Minecraft-%s-Client-%s.jar' % (MOD_VERSION, version))
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix='songmodern-'))
     try:

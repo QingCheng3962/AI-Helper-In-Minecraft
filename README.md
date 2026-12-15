@@ -103,9 +103,9 @@
 ├─ mc-song-mod/           # 客户端点歌 Mod（Fabric 1.21.1~26.2，一份源码多版本）
 │  ├─ src/main/java/...   #   共用：配置/网易云搜索/播放器（JLayer）/音量
 │  ├─ src/legacy/java/... #   1.21.x（mojmap + 重映射 Loom，含游戏内「点歌台」界面）
-│  ├─ src/modern/java/... #   26.x（未混淆 + Java 25，无界面）
+│  ├─ src/modern/java/... #   26.x（未混淆 + Java 25，含游戏内「点歌台」界面）
 │  ├─ build_all.ps1       #   一键构建 1.21.1~26.2 全部版本
-│  └─ dist/               #   Song_<项目版本>_<游戏版本>.jar（如 Song_0.1.0_1.21.11.jar）
+│  └─ dist/               #   AI-Helper-In-Minecraft-<Mod版本>-Client-<游戏版本>.jar（如 AI-Helper-In-Minecraft-0.3.10-fixed-Client-1.21.11.jar）
 ├─ mc-music-bridge/       # 服务端点歌插件（可选，给能装插件的服务器）：ZMusicBridge
 │  ├─ src/main/java/...   #   zmusic:packet 协议编码 + 网易云搜索 + 点歌逻辑
 │  └─ dist/               #   已构建好的 ZMusicBridge-1.0.0.jar

@@ -22,6 +22,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import re
+import subprocess
+import sys
 import threading
 import time
 from tkinter import filedialog
@@ -39,7 +41,7 @@ from .config import PromptTemplateManager
 from .controller import Controller
 
 APP_TITLE = 'aafm AI 玩家'
-VERSION = 'v0.3.9'
+VERSION = 'v0.4.1'
 
 LEVEL_COLORS = {
     'error': '#ff6b6b',
@@ -54,6 +56,58 @@ LEVEL_COLORS = {
 
 def _fmt_time() -> str:
     return time.strftime('[%H:%M:%S] ')
+
+
+def _regex_sample(pattern: str) -> str:
+    """为一个正则生成一个最短可匹配样例（用于 GUI 按钮前缀提示词）。"""
+    try:
+        try:
+            from re import _parser as parse_mod  # Python 3.11+
+        except ImportError:  # pragma: no cover - Python <= 3.10
+            import sre_parse as parse_mod
+        parsed = parse_mod.parse(pattern)
+
+        def gen(seq):
+            out = []
+            for op, av in seq:
+                name = str(op)
+                if name == 'LITERAL':
+                    out.append(chr(av))
+                elif name == 'NOT_LITERAL':
+                    out.append('b' if av == ord('a') else 'a')
+                elif name == 'ANY':
+                    out.append('a')
+                elif name == 'IN':
+                    chosen = 'a'
+                    for iop, iav in av:
+                        iname = str(iop)
+                        if iname == 'LITERAL':
+                            chosen = chr(iav)
+                            break
+                        if iname == 'RANGE':
+                            chosen = chr(iav[0])
+                            break
+                        if iname == 'CATEGORY':
+                            cname = str(iav)
+                            chosen = '0' if 'DIGIT' in cname else (' ' if 'SPACE' in cname else 'a')
+                            break
+                    out.append(chosen)
+                elif name in ('MAX_REPEAT', 'MIN_REPEAT'):
+                    lo, _hi, sub = av
+                    out.append(gen(sub) * int(lo))
+                elif name == 'SUBPATTERN':
+                    out.append(gen(av[-1]))
+                elif name == 'BRANCH':
+                    branches = av[1]
+                    out.append(gen(branches[0]) if branches else '')
+                elif name == 'CATEGORY':
+                    cname = str(av)
+                    out.append('0' if 'DIGIT' in cname else (' ' if 'SPACE' in cname else 'a'))
+            return ''.join(out)
+
+        return gen(parsed)
+    except Exception:  # noqa: BLE001
+        return ''
 
 
 class CtkApp:
@@ -104,15 +158,24 @@ class CtkApp:
         for name in ('设置', 'AI 配置', '玩家配置', '点歌', '文档转书',
                      '资料库', 'QQ 转述', '重连', '杂项', '日志', '关于'):
             self.tabs.add(name)
-        self._build_settings_tab(self.tabs.tab('设置'))
-        self._build_ai_tab(self.tabs.tab('AI 配置'))
-        self._build_player_tab(self.tabs.tab('玩家配置'))
-        self._build_song_tab(self.tabs.tab('点歌'))
-        self._build_docbook_tab(self.tabs.tab('文档转书'))
-        self._build_roster_tab(self.tabs.tab('资料库'))
-        self._build_qq_tab(self.tabs.tab('QQ 转述'))
-        self._build_reconnect_tab(self.tabs.tab('重连'))
-        self._build_tools_tab(self.tabs.tab('杂项'))
+
+        def _page(name: str):
+            # 配置项很多，除日志/关于外统一放进可滚动页，避免超出窗口高度被裁掉。
+            if name in ('日志', '关于'):
+                return self.tabs.tab(name)
+            page = ctk.CTkScrollableFrame(self.tabs.tab(name))
+            page.pack(fill='both', expand=True)
+            return page
+
+        self._build_settings_tab(_page('设置'))
+        self._build_ai_tab(_page('AI 配置'))
+        self._build_player_tab(_page('玩家配置'))
+        self._build_song_tab(_page('点歌'))
+        self._build_docbook_tab(_page('文档转书'))
+        self._build_roster_tab(_page('资料库'))
+        self._build_qq_tab(_page('QQ 转述'))
+        self._build_reconnect_tab(_page('重连'))
+        self._build_tools_tab(_page('杂项'))
         self._build_log_tab(self.tabs.tab('日志'))
         self._build_about_tab(self.tabs.tab('关于'))
 
@@ -124,14 +187,23 @@ class CtkApp:
         self.var_host = ctk.StringVar(value='localhost')
         self.var_port = ctk.StringVar(value='25565')
         self.var_version = ctk.StringVar(value='1.20')
+        self.var_brand = ctk.StringVar(value='aafm-python')
+        self.var_view = ctk.StringVar(value='tiny')
         self.var_auth = ctk.StringVar(value='offline')
         self.var_username = ctk.StringVar(value='AI_Bot')
+        self.var_site = ctk.StringVar(value='')
+        self.var_client_id = ctk.StringVar(value='1153')
+        self.var_client_secret = ctk.StringVar(value='')
+        self.var_redirect_port = ctk.StringVar(value='25876')
+        self.var_profiles_folder = ctk.StringVar(value='')
 
         rows = [
             ('服务器地址', self.var_host, 26),
             ('端口', self.var_port, 10),
             ('游戏版本', self.var_version, 12),
             ('机器人名字', self.var_username, 20),
+            ('服务器品牌', self.var_brand, 18),
+            ('视距', self.var_view, 10),
         ]
         for index, (label, var, width) in enumerate(rows):
             ctk.CTkLabel(frame, text=label, width=90, anchor='e').grid(
@@ -144,13 +216,26 @@ class CtkApp:
                     row=index, column=2, padx=8, pady=6, sticky='w')
 
         ctk.CTkLabel(frame, text='登录方式', width=90, anchor='e').grid(
-            row=4, column=0, padx=(12, 8), pady=6, sticky='e')
+            row=6, column=0, padx=(12, 8), pady=6, sticky='e')
         ctk.CTkOptionMenu(frame, values=['offline', 'littleskin', 'microsoft'],
                           variable=self.var_auth, width=180).grid(
-            row=4, column=1, padx=8, pady=6, sticky='w')
+            row=6, column=1, padx=8, pady=6, sticky='w')
         ctk.CTkLabel(frame, text='offline=离线 / littleskin=皮肤站 / microsoft=正版',
-                     text_color='#90a4ae').grid(row=4, column=2, columnspan=2,
+                     text_color='#90a4ae').grid(row=6, column=2, columnspan=2,
                                                 padx=8, pady=6, sticky='w')
+        auth_rows = [
+            ('皮肤站地址', self.var_site, 36),
+            ('Client ID', self.var_client_id, 18),
+            ('Client Secret', self.var_client_secret, 28),
+            ('回调端口', self.var_redirect_port, 10),
+            ('正版令牌目录', self.var_profiles_folder, 30),
+        ]
+        for index, (label, var, width) in enumerate(auth_rows, start=7):
+            ctk.CTkLabel(frame, text=label, width=90, anchor='e').grid(
+                row=index, column=0, padx=(12, 8), pady=6, sticky='e')
+            ctk.CTkEntry(frame, textvariable=var, width=width * 9,
+                         show='*' if label == 'Client Secret' else None).grid(
+                row=index, column=1, padx=8, pady=6, sticky='w')
 
         ai_frame = ctk.CTkFrame(tab)
         ai_frame.pack(fill='x', padx=8, pady=(0, 8))
@@ -161,9 +246,6 @@ class CtkApp:
         ctk.CTkButton(ai_frame, text='清空 AI 上下文', width=130,
                       command=lambda: self.controller.clear_ai_context()).pack(
             side='left', padx=8, pady=12)
-        ctk.CTkButton(ai_frame, text='打开旧界面（兼容）', width=160,
-                      fg_color='#455a64', hover_color='#37474f',
-                      command=self._open_legacy).pack(side='right', padx=12, pady=12)
 
         look = ctk.CTkFrame(tab)
         look.pack(fill='x', padx=8, pady=(0, 8))
@@ -176,6 +258,26 @@ class CtkApp:
         ctk.CTkButton(look, text='打开旧界面（兼容）', width=160,
                       fg_color='#455a64', hover_color='#37474f',
                       command=self._open_legacy).pack(side='right', padx=12, pady=12)
+
+        appearance = ctk.CTkFrame(tab)
+        appearance.pack(fill='x', padx=8, pady=(0, 8))
+        self.var_bg_image = ctk.StringVar(value='')
+        self.var_bg_darkness = ctk.StringVar(value='40')
+        self._field(appearance, '背景图片', self.var_bg_image, 300)
+        ctk.CTkButton(appearance, text='选择图片…', width=100,
+                      command=self._on_choose_bg_image).pack(side='left', padx=4, pady=2)
+        self._field(appearance, '背景变暗 (0-100)', self.var_bg_darkness, 90)
+
+        logfwd = self._section(tab, '日志转发到公屏')
+        self.var_logfwd_enabled = ctk.BooleanVar(value=False)
+        self.var_logfwd_format = ctk.StringVar(value='&7Log -> &c{log}')
+        self.var_logfwd_error = ctk.BooleanVar(value=True)
+        self.var_logfwd_warn = ctk.BooleanVar(value=False)
+        self._check(logfwd, '启用日志转发（把程序错误/警告发到游戏公屏）',
+                    self.var_logfwd_enabled)
+        self._field(logfwd, '格式', self.var_logfwd_format, 360)
+        self._check(logfwd, '错误 (error)', self.var_logfwd_error)
+        self._check(logfwd, '警告 (warn)', self.var_logfwd_warn)
 
         chat_frame = ctk.CTkFrame(tab)
         chat_frame.pack(fill='x', padx=8, pady=(0, 8))
@@ -191,6 +293,18 @@ class CtkApp:
 
     # ---------------------------- 点歌 ----------------------------
     def _build_song_tab(self, tab) -> None:
+        self.var_song_trigger = ctk.StringVar(value='[点歌]')
+        self.var_song_stop_word = ctk.StringVar(value='停止')
+        self.var_song_reply_enabled = ctk.BooleanVar(value=True)
+        self.var_song_post_play_link = ctk.BooleanVar(value=True)
+        self.var_song_instant_play = ctk.BooleanVar(value=True)
+        self.var_song_private_play = ctk.BooleanVar(value=True)
+        self.var_song_mod_url = ctk.StringVar(value='')
+        self.var_song_reply_text = ctk.StringVar(value='')
+        self.var_song_reply_cooldown = ctk.StringVar(value='20')
+        self.var_song_netease_cookie = ctk.StringVar(value='')
+        self.var_song_play_text = ctk.StringVar(value='{player} 点了一首 {music}')
+
         top = ctk.CTkFrame(tab)
         top.pack(fill='x', padx=8, pady=8)
         self.song_now_label = ctk.CTkLabel(top, text='当前没有在放歌', anchor='w',
@@ -220,6 +334,20 @@ class CtkApp:
                      text_color='#90a4ae').pack(side='left', padx=6, pady=12)
         ctk.CTkButton(line2, text='点歌帮助（私聊我）', width=150,
                       command=self._on_song_help).pack(side='right', padx=12, pady=12)
+
+        song_cfg = self._section(tab, '点歌配置（Mod 触发词 / 回复 / 网易云 Cookie / 播放文案）')
+        self._field(song_cfg, '触发词', self.var_song_trigger, 140)
+        self._field(song_cfg, '停止词', self.var_song_stop_word, 140)
+        self._check(song_cfg, '点歌时在公屏回复（提醒没装 Mod 的人）',
+                    self.var_song_reply_enabled)
+        self._field(song_cfg, 'Mod 下载链接', self.var_song_mod_url, 360)
+        self._field(song_cfg, '回复文案（{url}=下载链接）', self.var_song_reply_text, 360)
+        self._field(song_cfg, '回复冷却 (秒)', self.var_song_reply_cooldown, 90)
+        self._check(song_cfg, '解析后把可播放直链发出去', self.var_song_post_play_link)
+        self._field(song_cfg, '网易云 Cookie', self.var_song_netease_cookie, 360, show='*')
+        self._field(song_cfg, '播放数据文案', self.var_song_play_text, 360)
+        self._check(song_cfg, '新点歌立刻插播', self.var_song_instant_play)
+        self._check(song_cfg, '谁点谁听（私聊直链给点歌者）', self.var_song_private_play)
 
         ctk.CTkLabel(tab, text='机器人播放队列：', anchor='w').pack(fill='x', padx=20, pady=(6, 0))
         self.song_queue_box = ctk.CTkTextbox(tab, height=260)
@@ -360,17 +488,39 @@ class CtkApp:
         self.var_misc_video_source = ctk.StringVar(value='番剧追番榜')
         self.var_misc_video_count = ctk.StringVar(value='3')
         self.var_misc_video_cooldown = ctk.StringVar(value='30')
+        self.var_misc_video_title = ctk.StringVar(value='【视频推荐】{player} 点的{source}前 {count} 条：')
+        self.var_misc_video_item = ctk.StringVar(value='{index}. {title} {owner} {link}')
+        self.var_misc_video_cool = ctk.StringVar(value='【视频推荐】刚推过啦，{wait} 秒后再来（会换一批新的）')
+        self.var_misc_video_fail = ctk.StringVar(value='【视频推荐】B 站接口暂时抽风了，稍等一下再试~')
+        self.var_misc_bili_cookie = ctk.StringVar(value='')
+        self.var_misc_bili_fav_id = ctk.StringVar(value='0')
+        self.var_misc_bili_fav_name = ctk.StringVar(value='')
         self.var_misc_luck_enabled = ctk.BooleanVar(value=True)
+        self.var_misc_luck_max = ctk.StringVar(value='100')
+        self.var_misc_luck_text = ctk.StringVar(
+            value='【今日幸运值】{player}：{value}/{max} — {comment}（明天 0 点刷新）')
         self.var_misc_checkin_enabled = ctk.BooleanVar(value=True)
+        self.var_misc_checkin_money_min = ctk.StringVar(value='100')
+        self.var_misc_checkin_money_max = ctk.StringVar(value='300')
+        self.var_misc_checkin_streak_bonus = ctk.StringVar(value='0')
+        self.var_misc_checkin_item = ctk.StringVar(value='')
+        self.var_misc_checkin_item_count = ctk.StringVar(value='1')
+        self.var_misc_checkin_money_cmd = ctk.StringVar(value='eco give {player} {value}')
+        self.var_misc_checkin_item_cmd = ctk.StringVar(value='give {player} {item} {count}')
+        self.var_misc_checkin_text = ctk.StringVar(value='')
+        self.var_misc_checkin_repeat = ctk.StringVar(value='')
+        self.var_misc_checkin_off = ctk.StringVar(value='')
         self.var_fortune_enabled = ctk.BooleanVar(value=True)
         self.var_fortune_title = ctk.StringVar(value='【今日运势】{player}：{level}')
         self.var_fortune_yi = ctk.StringVar(value='宜-')
         self.var_fortune_ji = ctk.StringVar(value='忌-')
         self.var_mass_gap = ctk.StringVar(value='0.5')
+        self.var_misc_mass_skipself = ctk.BooleanVar(value=True)
         self.var_receipt_enabled = ctk.BooleanVar(value=False)
         self.var_receipt_printer = ctk.StringVar(value='')
         self.var_receipt_paper = ctk.StringVar(value='58')
         self.var_receipt_maxper = ctk.StringVar(value='20')
+        self.var_misc_mcprint_ignore_cmd = ctk.BooleanVar(value=True)
         self.var_receipt_dryrun = ctk.BooleanVar(value=False)
 
         misc = self._section(tab, '杂项：视频推荐 / 幸运值 / 签到 / 小票机')
@@ -384,18 +534,39 @@ class CtkApp:
         self._check(misc, '启用视频推荐', self.var_misc_video_enabled)
         self._field(misc, '每次推荐条数', self.var_misc_video_count, 90)
         self._field(misc, '推荐冷却 (秒)', self.var_misc_video_cooldown, 90)
+        self._field(misc, '推荐标题文案', self.var_misc_video_title, 380)
+        self._field(misc, '推荐条目文案', self.var_misc_video_item, 380)
+        self._field(misc, '推荐冷却文案', self.var_misc_video_cool, 380)
+        self._field(misc, '推荐失败文案', self.var_misc_video_fail, 380)
+        self._field(misc, 'B 站 Cookie', self.var_misc_bili_cookie, 380, show='*')
+        self._field(misc, '收藏夹 media_id', self.var_misc_bili_fav_id, 140)
+        self._field(misc, '收藏夹名称/备注', self.var_misc_bili_fav_name, 240)
         self._check(misc, '启用今日幸运值', self.var_misc_luck_enabled)
+        self._field(misc, '幸运值上限', self.var_misc_luck_max, 90)
+        self._field(misc, '幸运值文案', self.var_misc_luck_text, 380)
         self._check(misc, '启用每日签到', self.var_misc_checkin_enabled)
+        self._field(misc, '签到金币下限', self.var_misc_checkin_money_min, 90)
+        self._field(misc, '签到金币上限', self.var_misc_checkin_money_max, 90)
+        self._field(misc, '连签加成', self.var_misc_checkin_streak_bonus, 90)
+        self._field(misc, '签到物品', self.var_misc_checkin_item, 180)
+        self._field(misc, '签到物品数量', self.var_misc_checkin_item_count, 90)
+        self._field(misc, '金币发放命令', self.var_misc_checkin_money_cmd, 360)
+        self._field(misc, '物品发放命令', self.var_misc_checkin_item_cmd, 360)
+        self._field(misc, '签到成功文案', self.var_misc_checkin_text, 380)
+        self._field(misc, '重复签到文案', self.var_misc_checkin_repeat, 380)
+        self._field(misc, '签到关闭文案', self.var_misc_checkin_off, 380)
         self._check(misc, '签到附带今日运势', self.var_fortune_enabled)
         self._field(misc, '运势开头语', self.var_fortune_title, 380)
         self._field(misc, '宜开头语', self.var_fortune_yi, 90)
         self._field(misc, '凶开头语', self.var_fortune_ji, 90)
         self._field(misc, '群发间隔 (秒)', self.var_mass_gap, 90)
+        self._check(misc, '群发时跳过机器人自己', self.var_misc_mass_skipself)
         ctk.CTkLabel(misc, text='— Minecraft 聊天小票机（ESC/POS）—',
                      text_color='#90a4ae').pack(anchor='w', padx=16, pady=(8, 0))
         self._check(misc, '打印玩家聊天到小票机', self.var_receipt_enabled)
         self._field(misc, '打印机名', self.var_receipt_printer, 240)
         self._field(misc, '纸宽 (58/80)', self.var_receipt_paper, 90)
+        self._check(misc, '小票机忽略命令消息', self.var_misc_mcprint_ignore_cmd)
         self._field(misc, '每分钟上限', self.var_receipt_maxper, 90)
         self._check(misc, '仅生成预览不真打印（dry-run）', self.var_receipt_dryrun)
 
@@ -471,7 +642,7 @@ class CtkApp:
                 message = '❌ ' + str(e)
             else:
                 message = '✅ 连接成功（库/表会在启动时自动创建）'
-            self.after(0, lambda m=message: self.var_storage_status.set(m))
+            self.root.after(0, lambda m=message: self.var_storage_status.set(m))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -647,8 +818,8 @@ class CtkApp:
             side='left', padx=8, pady=2)
         return row
 
-    def _check(self, parent, text: str, var):
-        box = ctk.CTkCheckBox(parent, text=text, variable=var)
+    def _check(self, parent, text: str, var, command=None):
+        box = ctk.CTkCheckBox(parent, text=text, variable=var, command=command)
         box.pack(anchor='w', padx=14, pady=3)
         return box
 
@@ -667,8 +838,32 @@ class CtkApp:
         self.var_ai_temp = ctk.StringVar(value='0.7')
         self.var_ai_maxtok = ctk.StringVar(value='1024')
         self.var_ai_timeout = ctk.StringVar(value='30')
+        self.var_ai_retry = ctk.StringVar(value='1')
+        self.var_ai_max_msgs = ctk.StringVar(value='3')
+        self.var_ai_max_chars = ctk.StringVar(value='100')
+        self.var_ai_image_model = ctk.StringVar(value='gpt-image-1')
         self.var_ai_search = ctk.BooleanVar(value=False)
+        self.var_ai_search_provider = ctk.StringVar(value='bing')
+        self.var_ai_search_url = ctk.StringVar(value='')
+        self.var_ai_search_key = ctk.StringVar(value='')
+        self.var_ai_search_max = ctk.StringVar(value='5')
+        self.var_ai_search_trigger = ctk.StringVar(value='')
         self.var_ai_image = ctk.BooleanVar(value=False)
+        self.var_ai_idle_enabled = ctk.BooleanVar(value=False)
+        self.var_ai_idle_min = ctk.StringVar(value='1')
+        self.var_ai_idle_max = ctk.StringVar(value='1')
+        self.var_quiz = ctk.BooleanVar(value=True)
+        self.var_autoeat = ctk.BooleanVar(value=True)
+        self.var_cmdblock_enabled = ctk.BooleanVar(value=True)
+        self.var_cmdblock_msg = ctk.StringVar(value='')
+        self.var_health_enabled = ctk.BooleanVar(value=False)
+        self.var_health_threshold = ctk.StringVar(value='6')
+        self.var_health_cooldown = ctk.StringVar(value='30')
+        self.var_health_msg = ctk.StringVar(value='')
+        self.var_verify_enabled = ctk.BooleanVar(value=False)
+        self.var_verify_title = ctk.StringVar(value='HumanVerify')
+        self.var_verify_name = ctk.StringVar(value='点击这里')
+        self.var_verify_delay = ctk.StringVar(value='250')
 
         api = self._section(tab, '模型 API（OpenAI 兼容，也支持 Anthropic）')
         row = ctk.CTkFrame(api)
@@ -684,12 +879,59 @@ class CtkApp:
         self._field(api, '温度 (0-2)', self.var_ai_temp, 100)
         self._field(api, '最大 tokens', self.var_ai_maxtok, 100)
         self._field(api, '超时 (秒)', self.var_ai_timeout, 100)
+        self._field(api, '失败重试次数', self.var_ai_retry, 100)
         ctk.CTkLabel(api, text='地址留空 = 用提供方默认；API Key 只存在本机 config/mcai_chat.json',
                      text_color='#90a4ae').pack(anchor='w', padx=16, pady=(2, 8))
 
-        extra = self._section(tab, '扩展能力')
-        self._check(extra, '联网搜索（遇到需要新鲜信息的问题时自动搜）', self.var_ai_search)
-        self._check(extra, '文生图（把图片 URL 发到聊天）', self.var_ai_image)
+        reply = self._section(tab, '单次回复限制')
+        self._field(reply, '最多回复条数 (1-10)', self.var_ai_max_msgs, 100)
+        self._field(reply, '每条最大字数 (1-256)', self.var_ai_max_chars, 100)
+
+        search = self._section(tab, '联网搜索')
+        self._check(search, '联网搜索（遇到需要新鲜信息的问题时自动搜）', self.var_ai_search)
+        search_row = ctk.CTkFrame(search)
+        search_row.pack(fill='x', padx=12, pady=2)
+        ctk.CTkLabel(search_row, text='搜索提供方', width=96, anchor='e').pack(side='left')
+        ctk.CTkOptionMenu(search_row, values=['bing', 'duckduckgo', 'custom'],
+                          variable=self.var_ai_search_provider, width=150).pack(
+            side='left', padx=8, pady=2)
+        self._field(search, '搜索 API 地址', self.var_ai_search_url, 360)
+        self._field(search, '搜索 API Key', self.var_ai_search_key, 300, show='*')
+        self._field(search, '最大结果条数', self.var_ai_search_max, 90)
+        self._field(search, '搜索触发正则', self.var_ai_search_trigger, 360)
+
+        image = self._section(tab, '扩展能力')
+        self._check(image, '文生图（把图片 URL 发到聊天）', self.var_ai_image)
+        self._field(image, '文生图模型', self.var_ai_image_model, 220)
+
+        idle = self._section(tab, '随机发言（空闲时主动说几句）')
+        self._check(idle, '启用随机发言', self.var_ai_idle_enabled)
+        self._field(idle, '每次随机条数下限', self.var_ai_idle_min, 90)
+        self._field(idle, '每次随机条数上限', self.var_ai_idle_max, 90)
+        ctk.CTkLabel(idle, text='发言条目（每行：文本|最小秒|最大秒）',
+                     text_color='#90a4ae').pack(anchor='w', padx=16, pady=(4, 0))
+        self.ai_idle_box = ctk.CTkTextbox(idle, height=90)
+        self.ai_idle_box.pack(fill='x', padx=12, pady=(2, 8))
+
+        auto = self._section(tab, '自动行为与安全')
+        self._check(auto, '启用题库问答', self.var_quiz)
+        self._check(auto, '启用自动进食', self.var_autoeat)
+        self._check(auto, '拦截危险命令（AI 回复里的 /pay /op 等）', self.var_cmdblock_enabled)
+        ctk.CTkLabel(auto, text='拦截命令名单（每行一个命令名，不含 /）',
+                     text_color='#90a4ae').pack(anchor='w', padx=16, pady=(4, 0))
+        self.cmdblock_box = ctk.CTkTextbox(auto, height=70)
+        self.cmdblock_box.pack(fill='x', padx=12, pady=(2, 4))
+        self._field(auto, '拦截提示文案', self.var_cmdblock_msg, 360)
+
+        self._check(auto, '启用低血量提醒', self.var_health_enabled)
+        self._field(auto, '血量阈值 (1-20)', self.var_health_threshold, 90)
+        self._field(auto, '提醒冷却 (秒)', self.var_health_cooldown, 90)
+        self._field(auto, '提醒文案', self.var_health_msg, 360)
+
+        self._check(auto, '启用人机验证自动点击', self.var_verify_enabled)
+        self._field(auto, '窗口标题关键词', self.var_verify_title, 220)
+        self._field(auto, '点击物品名关键词', self.var_verify_name, 220)
+        self._field(auto, '点击间隔 (毫秒)', self.var_verify_delay, 100)
 
         buttons = ctk.CTkFrame(tab)
         buttons.pack(fill='x', padx=8, pady=8)
@@ -713,7 +955,9 @@ class CtkApp:
     # ------------------------------------------------------------------
     def _build_player_tab(self, tab) -> None:
         self.var_trigger = ctk.StringVar(value='')
+        self.var_trigger_enabled = ctk.BooleanVar(value=True)
         self.var_cooldown = ctk.StringVar(value='10')
+        self.var_restriction = ctk.BooleanVar(value=True)
         self.var_ctx_enabled = ctk.BooleanVar(value=True)
         self.var_ctx_len = ctk.StringVar(value='20')
         self.var_ctx_server = ctk.BooleanVar(value=True)
@@ -744,10 +988,12 @@ class CtkApp:
         trig = self._section(tab, '触发与回复')
         self._field(trig, '触发正则', self.var_trigger, 380)
         self._field(trig, '触发冷却 (秒)', self.var_cooldown, 100)
+        self._check(trig, '启用触发词回复（关=只响应自动/定时回复）', self.var_trigger_enabled)
         self._check(trig, '启用「自动回复」（有人在聊天里说话就回）', self.var_auto_reply)
         self._check(trig, '启用「定时回复」（每隔一段时间主动说一句）', self.var_schedule)
         self._field(trig, '定时间隔 (秒)', self.var_schedule_interval, 100)
-        self._check(trig, 'AI 玩家总开关（等同顶部工具栏的 AI 开关）', self.var_ai_enabled_cfg)
+        self._check(trig, 'AI 玩家总开关（等同顶部工具栏的 AI 开关）', self.var_ai_enabled_cfg,
+                    command=self._on_ai_toggle_cfg)
         ctk.CTkLabel(trig, text='触发正则说明：[DiaoHelper] 这种整体是正则/字面量，多个用英文逗号分隔',
                      text_color='#90a4ae').pack(anchor='w', padx=16, pady=(2, 8))
 
@@ -757,6 +1003,7 @@ class CtkApp:
         self._check(ctx, '服务器公告/指令输出也进上下文', self.var_ctx_server)
 
         blocked = self._section(tab, '过滤与黑名单')
+        self._check(blocked, '启用消息过滤/限制（关闭后不应用过滤规则）', self.var_restriction)
         self._field(blocked, '过滤正则', self.var_blocked_regex, 380)
         ctk.CTkLabel(blocked, text='黑名单玩家（每行一个名字）',
                      text_color='#90a4ae').pack(anchor='w', padx=16)
@@ -1033,29 +1280,61 @@ class CtkApp:
     # QQ 转述
     # ------------------------------------------------------------------
     def _build_qq_tab(self, tab) -> None:
+        self._qq_editing_framework = 'snowluma'
+        self.var_qq_enabled = ctk.BooleanVar(value=False)
         self.var_qq_framework = ctk.StringVar(value='snowluma')
         self.var_qq_path = ctk.StringVar(value='')
         self.var_qq_mode = ctk.StringVar(value='forward')
         self.var_qq_url = ctk.StringVar(value='ws://127.0.0.1:3001')
         self.var_qq_token = ctk.StringVar(value='')
+        self.var_qq_listen_host = ctk.StringVar(value='0.0.0.0')
+        self.var_qq_listen_port = ctk.StringVar(value='3002')
+        self.var_qq_autoconfig = ctk.BooleanVar(value=True)
         self.var_qq_groups = ctk.StringVar(value='')
+        self.var_qq_format = ctk.StringVar(value='&7&o[{group}][{name}]：{message}')
         self.var_qq_to_mc = ctk.BooleanVar(value=True)
         self.var_qq_require_tool = ctk.BooleanVar(value=False)
         self.var_mc_to_qq = ctk.BooleanVar(value=False)
         self.var_mc_trigger = ctk.StringVar(value='[sentQ]')
+        self.var_qq_image_link = ctk.BooleanVar(value=False)
+        self.var_qq_img_host = ctk.StringVar(value='0.0.0.0')
+        self.var_qq_img_port = ctk.StringVar(value='8767')
+        self.var_qq_img_base = ctk.StringVar(value='')
+        self.var_qq_web_api = ctk.BooleanVar(value=False)
+        self.var_qq_web_token = ctk.StringVar(value='')
+        self.var_qq_web_mode = ctk.StringVar(value='local')
+        self.var_qq_img_preserve = ctk.BooleanVar(value=False)
+        self.var_qq_media_max = ctk.StringVar(value='100')
+        self.var_qq_media_min_free = ctk.StringVar(value='200')
+        self.var_qq_media_clean = ctk.BooleanVar(value=True)
+        self.var_qq_media_keep = ctk.StringVar(value='7')
+        self.var_qq_media_total = ctk.StringVar(value='2048')
+        self.var_qq_autoreconnect = ctk.BooleanVar(value=True)
+        self.var_qq_health = ctk.StringVar(value='30')
+        self.var_mc2qq_group = ctk.StringVar(value='')
+        self.var_mc2qq_format = ctk.StringVar(value='[MC] {player}：{message}')
+        self.var_mc2qq_cooldown = ctk.StringVar(value='3')
+        self.var_mc2qq_ok = ctk.StringVar(value='&a@{player}转述成功')
+        self.var_mc2qq_fail = ctk.StringVar(value='&c@{player}转述失败')
 
         net = self._section(tab, 'OneBot 11 网关（SnowLuma / NapCat）')
+        self._check(net, '启用 QQ 转述（连接 OneBot 网关）', self.var_qq_enabled)
         row = ctk.CTkFrame(net)
         row.pack(fill='x', padx=12, pady=2)
         ctk.CTkLabel(row, text='框架', width=96, anchor='e').pack(side='left')
         ctk.CTkOptionMenu(row, values=['snowluma', 'napcat'],
                           variable=self.var_qq_framework, width=140,
-                          command=lambda _v: self._load_qq_widgets()).pack(
+                          command=self._on_qq_framework_changed).pack(
             side='left', padx=8, pady=2)
         self._field(net, '启动路径', self.var_qq_path, 380)
         self._field(net, '连接模式', self.var_qq_mode, 120)
         self._field(net, '正向地址', self.var_qq_url, 300)
         self._field(net, 'Access Token', self.var_qq_token, 300, show='*')
+        self._field(net, '反向监听地址', self.var_qq_listen_host, 180)
+        self._field(net, '反向监听端口', self.var_qq_listen_port, 100)
+        self._check(net, 'NapCat：自动为新账号写入 OneBot 配置', self.var_qq_autoconfig)
+        self._check(net, '自动重连 QQ 网关', self.var_qq_autoreconnect)
+        self._field(net, '网关健康检查间隔 (秒)', self.var_qq_health, 100)
         self.qq_status = ctk.CTkLabel(net, text='QQ 未连接', text_color='#90a4ae')
         self.qq_status.pack(anchor='w', padx=16, pady=(2, 8))
 
@@ -1075,26 +1354,109 @@ class CtkApp:
         self._field(relay, '群内工具触发词', self.var_qq_tool_trigger, 200)
         self._check(relay, '仅转发带群内工具提示词的群消息（不开=全部直接转发）',
                     self.var_qq_require_tool)
+        self._field(relay, 'QQ → MC 格式', self.var_qq_format, 360)
         self._check(relay, 'MC → QQ（公屏以触发词开头时转发到群）', self.var_mc_to_qq)
         self._field(relay, 'MC 触发词', self.var_mc_trigger, 160)
+        self._field(relay, 'MC → QQ 目标群（空=第一个群）', self.var_mc2qq_group, 180)
+        self._field(relay, 'MC → QQ 格式', self.var_mc2qq_format, 360)
+        self._field(relay, 'MC → QQ 冷却 (秒)', self.var_mc2qq_cooldown, 90)
+        self._field(relay, 'MC → QQ 成功文案', self.var_mc2qq_ok, 300)
+        self._field(relay, 'MC → QQ 失败文案', self.var_mc2qq_fail, 300)
+
+        media = self._section(tab, 'QQ 图片 / 媒体与网站接口')
+        self._check(media, '图片/视频保存到本地并通过链接转发', self.var_qq_image_link)
+        self._field(media, '图片服务监听地址', self.var_qq_img_host, 160)
+        self._field(media, '图片服务端口', self.var_qq_img_port, 90)
+        self._field(media, '图片公网地址', self.var_qq_img_base, 320)
+        self._check(media, '保留 QQ 原文件名', self.var_qq_img_preserve)
+        self._check(media, '启用网站 API（/api/qq/*）', self.var_qq_web_api)
+        self._field(media, '网站 API Token', self.var_qq_web_token, 280, show='*')
+        mode_row = ctk.CTkFrame(media)
+        mode_row.pack(fill='x', padx=12, pady=2)
+        ctk.CTkLabel(mode_row, text='网站出口模式', width=96, anchor='e').pack(side='left')
+        ctk.CTkOptionMenu(mode_row, values=['local', 'relay'],
+                          variable=self.var_qq_web_mode, width=140).pack(
+            side='left', padx=8, pady=2)
+        self._field(media, '单文件大小上限 (MB)', self.var_qq_media_max, 100)
+        self._field(media, '最小剩余磁盘 (MB)', self.var_qq_media_min_free, 100)
+        self._check(media, '自动清理旧媒体', self.var_qq_media_clean)
+        self._field(media, '媒体保留天数', self.var_qq_media_keep, 100)
+        self._field(media, '媒体总量上限 (MB)', self.var_qq_media_total, 100)
+
         ctk.CTkButton(tab, text='保存 QQ 设置', width=130,
                       command=lambda: self._save_all('QQ 设置已保存。')).pack(
             anchor='w', padx=20, pady=10)
 
+    def _qq_framework_value(self) -> str:
+        fw = str(self.var_qq_framework.get() or 'snowluma').strip().lower()
+        return 'napcat' if fw.startswith('nap') else 'snowluma'
+
+    def _load_qq_endpoint_widgets(self, fw: str) -> None:
+        qq = self.controller.config.qq
+        ep = qq.napcat if fw == 'napcat' else qq.snowluma
+        self.var_qq_path.set(ep.launcherPath or '')
+        self.var_qq_mode.set(ep.mode if ep.mode in ('forward', 'reverse') else 'forward')
+        self.var_qq_url.set(ep.url or 'ws://127.0.0.1:3001')
+        self.var_qq_token.set(ep.accessToken or '')
+        self.var_qq_listen_host.set(ep.listenHost or '0.0.0.0')
+        self.var_qq_listen_port.set(str(ep.listenPort or 3002))
+        self.var_qq_autoconfig.set(bool(ep.autoConfigNewAccounts))
+
+    def _store_qq_endpoint_widgets(self, fw: str) -> None:
+        qq = self.controller.config.qq
+        ep = qq.napcat if fw == 'napcat' else qq.snowluma
+        ep.launcherPath = (self.var_qq_path.get() or '').strip()
+        mode = (self.var_qq_mode.get() or 'forward').strip()
+        ep.mode = mode if mode in ('forward', 'reverse') else 'forward'
+        ep.url = (self.var_qq_url.get() or '').strip() or 'ws://127.0.0.1:3001'
+        ep.accessToken = (self.var_qq_token.get() or '').strip()
+        ep.listenHost = (self.var_qq_listen_host.get() or '').strip() or '0.0.0.0'
+        ep.listenPort = self._as_int(self.var_qq_listen_port, 3002)
+        ep.autoConfigNewAccounts = bool(self.var_qq_autoconfig.get())
+
+    def _on_qq_framework_changed(self, _value=None) -> None:
+        # 切换框架先保存旧框架的路径/地址/Token，再加载新框架的独立配置。
+        old = getattr(self, '_qq_editing_framework', 'snowluma')
+        self._store_qq_endpoint_widgets(old)
+        new = self._qq_framework_value()
+        self._qq_editing_framework = new
+        self.controller.config.qq.framework = new
+        self._load_qq_endpoint_widgets(new)
+
     def _load_qq_widgets(self) -> None:
         cfg = self.controller.config.qq
-        endpoint = cfg.active()
-        self.var_qq_path.set(endpoint.launcherPath or '')
-        self.var_qq_mode.set(endpoint.mode or 'forward')
-        self.var_qq_url.set(endpoint.url or 'ws://127.0.0.1:3001')
-        self.var_qq_token.set(endpoint.accessToken or '')
+        framework = 'napcat' if str(cfg.framework or '').strip().lower() == 'napcat' else 'snowluma'
+        self.var_qq_framework.set(framework)
+        self._qq_editing_framework = framework
+        self._load_qq_endpoint_widgets(framework)
+        self.var_qq_enabled.set(bool(cfg.enabled))
         self.var_qq_groups.set(','.join(cfg.groups or []))
+        self.var_qq_format.set(cfg.format or '&7&o[{group}][{name}]：{message}')
         self.var_qq_tool_trigger.set(getattr(cfg, 'toolTrigger', '[AI工具]') or '[AI工具]')
         self.var_qq_to_mc.set(bool(cfg.qqToMcEnabled))
         self.var_qq_require_tool.set(bool(getattr(cfg, 'forwardRequireToolTrigger', False)))
+        self.var_qq_image_link.set(bool(cfg.imageAsLink))
+        self.var_qq_img_host.set(cfg.imageHttpHost or '0.0.0.0')
+        self.var_qq_img_port.set(str(cfg.imageHttpPort or 8767))
+        self.var_qq_img_base.set(cfg.imagePublicBase or '')
+        self.var_qq_web_api.set(bool(cfg.webApiEnabled))
+        self.var_qq_web_token.set(cfg.webApiToken or '')
+        self.var_qq_web_mode.set(cfg.webMode or 'local')
+        self.var_qq_img_preserve.set(bool(cfg.imagePreserveName))
+        self.var_qq_media_max.set(str(cfg.mediaMaxMB or 100))
+        self.var_qq_media_min_free.set(str(cfg.mediaMinFreeMB or 0))
+        self.var_qq_media_clean.set(bool(cfg.mediaAutoClean))
+        self.var_qq_media_keep.set(str(cfg.mediaKeepDays or 0))
+        self.var_qq_media_total.set(str(cfg.mediaMaxTotalMB or 0))
+        self.var_qq_autoreconnect.set(bool(cfg.autoReconnect))
+        self.var_qq_health.set(str(cfg.healthCheckSeconds or 0))
         self.var_mc_to_qq.set(bool(cfg.mcToQqEnabled))
         self.var_mc_trigger.set(cfg.mcTrigger or '[sentQ]')
-        self.var_qq_framework.set(cfg.framework or 'snowluma')
+        self.var_mc2qq_group.set(cfg.mcTargetGroup or '')
+        self.var_mc2qq_format.set(cfg.mcFormat or '[MC] {player}：{message}')
+        self.var_mc2qq_cooldown.set(str(cfg.mcCooldownSeconds if cfg.mcCooldownSeconds is not None else 3))
+        self.var_mc2qq_ok.set(cfg.mcSuccessMsg or '&a@{player}转述成功')
+        self.var_mc2qq_fail.set(cfg.mcFailureMsg or '&c@{player}转述失败')
 
     def _on_qq_launch(self) -> None:
         if not self._gather_config():
@@ -1147,6 +1509,7 @@ class CtkApp:
         self.var_rc_autolobby_interval = ctk.StringVar(value='300')
         self.var_rc_online = ctk.BooleanVar(value=False)
         self.var_rc_online_interval = ctk.StringVar(value='60')
+        self.var_rc_online_reconnect = ctk.StringVar(value='30')
 
         base = self._section(tab, '掉线 / 被踢自动重连')
         self._check(base, '连接意外断开时自动重连（手动断开不触发）', self.var_rc_enabled)
@@ -1156,6 +1519,10 @@ class CtkApp:
         self._field(base, '/lobby 延迟 (秒)', self.var_rc_lobby_delay, 100)
         self._check(base, '一直重试直到服务器回来', self.var_rc_keep)
         self._field(base, '最长重试 (分钟, 0=不限)', self.var_rc_keep_minutes, 120)
+        ctk.CTkLabel(base, text='自定义踢出/重连触发词（每行一条正则，忽略大小写）',
+                     text_color='#90a4ae').pack(anchor='w', padx=16, pady=(4, 0))
+        self.rc_triggers_box = ctk.CTkTextbox(base, height=80)
+        self.rc_triggers_box.pack(fill='x', padx=12, pady=(2, 6))
 
         extra = self._section(tab, '主动保活')
         self._check(extra, '在线时主动掉线重连（刷新会话）', self.var_rc_proactive)
@@ -1164,6 +1531,7 @@ class CtkApp:
         self._field(extra, '/lobby 间隔 (秒)', self.var_rc_autolobby_interval, 120)
         self._check(extra, '定时检查在线状态，掉线自动重连', self.var_rc_online)
         self._field(extra, '在线检测间隔 (秒)', self.var_rc_online_interval, 120)
+        self._field(extra, '掉线后重试连接间隔 (秒)', self.var_rc_online_reconnect, 120)
 
         ctk.CTkButton(tab, text='保存重连设置', width=140,
                       command=lambda: self._save_all('重连设置已保存。')).pack(
@@ -1175,8 +1543,15 @@ class CtkApp:
         self.var_host.set(cfg.server.host or 'localhost')
         self.var_port.set(str(cfg.server.port or 25565))
         self.var_version.set(cfg.server.version or '1.20')
-        self.var_auth.set(cfg.auth.type or 'offline')
+        self.var_brand.set(cfg.server.brand or 'aafm-python')
+        self.var_view.set(cfg.server.viewDistance or 'tiny')
+        self.var_auth.set(cfg.auth.type if cfg.auth.type in ('offline', 'littleskin', 'microsoft') else 'offline')
         self.var_username.set(cfg.auth.username or 'AI_Bot')
+        self.var_site.set(cfg.auth.site_base())
+        self.var_client_id.set(str(cfg.auth.clientId or '1153'))
+        self.var_client_secret.set(cfg.auth.clientSecret or '')
+        self.var_redirect_port.set(str(cfg.auth.redirectPort))
+        self.var_profiles_folder.set(cfg.auth.profilesFolder or '')
         self.var_scan_host.set(cfg.server.host or '')
         self._load_extended()
 
@@ -1188,8 +1563,16 @@ class CtkApp:
         except ValueError:
             cfg.server.port = 25565
         cfg.server.version = (self.var_version.get() or '').strip() or '1.20'
-        cfg.auth.type = self.var_auth.get()
+        cfg.server.brand = (self.var_brand.get() or '').strip() or 'aafm-python'
+        cfg.server.viewDistance = (self.var_view.get() or '').strip() or 'tiny'
+        cfg.auth.type = self.var_auth.get() or 'offline'
         cfg.auth.username = (self.var_username.get() or '').strip() or 'AI_Bot'
+        cfg.auth.site = (self.var_site.get() or '').strip().rstrip('/')
+        cfg.auth.clientId = (self.var_client_id.get() or '').strip() or '1153'
+        cfg.auth.clientSecret = (self.var_client_secret.get() or '').strip()
+        cfg.auth.redirectPort = self._as_int(self.var_redirect_port,
+                                             int(cfg.auth.redirectPort or 25876))
+        cfg.auth.profilesFolder = (self.var_profiles_folder.get() or '').strip()
         cfg.validate()
         if not cfg.save():
             messagebox.showerror(APP_TITLE, '设置保存失败（磁盘/权限问题？）')
@@ -1208,6 +1591,13 @@ class CtkApp:
     # ------------------------------------------------------------------
     # 外观主题
     # ------------------------------------------------------------------
+    def _on_choose_bg_image(self) -> None:
+        path = filedialog.askopenfilename(
+            title='选择背景图片',
+            filetypes=[('图片', '*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp'), ('所有文件', '*.*')])
+        if path:
+            self.var_bg_image.set(path)
+
     def _on_theme_changed(self, label: str) -> None:
         mode = {'深色': 'dark', '浅色': 'light', '跟随系统': 'system'}.get(label, 'dark')
         try:
@@ -1233,6 +1623,20 @@ class CtkApp:
         try:
             return float(str(var.get()).strip())
         except (TypeError, ValueError, AttributeError):
+            return default
+
+    @staticmethod
+    def _text_int(value, default: int) -> int:
+        try:
+            return int(str(value).strip())
+        except (TypeError, ValueError):
+            return default
+
+    @staticmethod
+    def _text_float(value, default: float) -> float:
+        try:
+            return float(str(value).strip())
+        except (TypeError, ValueError):
             return default
 
     def _refresh_templates(self) -> None:
@@ -1293,10 +1697,34 @@ class CtkApp:
         self.var_ai_temp.set(str(ai.temperature))
         self.var_ai_maxtok.set(str(ai.maxTokens))
         self.var_ai_timeout.set(str(ai.timeoutSeconds))
+        self.var_ai_retry.set(str(ai.retryCount))
+        self.var_ai_max_msgs.set(str(ai.maxReplyMessages))
+        self.var_ai_max_chars.set(str(ai.maxCharsPerMessage))
         self.var_ai_search.set(bool(ai.searchEnabled))
+        self.var_ai_search_provider.set(ai.searchProvider or 'bing')
+        self.var_ai_search_url.set(ai.searchApiUrl or '')
+        self.var_ai_search_key.set(ai.searchApiKey or '')
+        self.var_ai_search_max.set(str(ai.searchMaxResults))
+        self.var_ai_search_trigger.set(ai.searchTriggerRegex or '')
         self.var_ai_image.set(bool(ai.imageGenerationEnabled))
+        self.var_ai_image_model.set(ai.imageModel or 'gpt-image-1')
+        self.var_ai_idle_enabled.set(bool(ai.idleChatEnabled))
+        self.var_ai_idle_min.set(str(ai.idleChatCountMin))
+        self.var_ai_idle_max.set(str(ai.idleChatCountMax))
+        idle_lines = []
+        for item in ai.idleChatItems or []:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get('text') or '').strip()
+            if not text:
+                continue
+            idle_lines.append('%s|%s|%s' % (
+                text, item.get('min', 60), item.get('max', 300)))
+        self.ai_idle_box.delete('1.0', 'end')
+        self.ai_idle_box.insert('end', '\n'.join(idle_lines))
         # --- 玩家配置 ---
         self.var_trigger.set(ai.triggerRegex or '')
+        self.var_trigger_enabled.set(bool(ai.triggerEnabled))
         self.var_cooldown.set(str(ai.triggerCooldownSeconds))
         self.var_ctx_enabled.set(bool(ai.contextEnabled))
         self.var_ctx_len.set(str(ai.contextLength))
@@ -1304,10 +1732,12 @@ class CtkApp:
         self.var_auto_reply.set(bool(ai.autoReplyEnabled))
         self.var_schedule.set(bool(ai.scheduleEnabled))
         self.var_schedule_interval.set(str(ai.scheduleIntervalSeconds))
+        self.var_restriction.set(bool(ai.restrictionEnabled))
+        self.var_ai.set(bool(ai.enabled))
         self.var_ai_enabled_cfg.set(bool(ai.enabled))
         self.prompt_box.delete('1.0', 'end')
         self.prompt_box.insert('end', ai.systemPrompt or '')
-        self.var_blocked_regex.set(', '.join(ai.blockedRegexPatterns or []))
+        self.var_blocked_regex.set(';'.join(ai.blockedRegexPatterns or []))
         names = []
         for item in ai.blockedPlayers or []:
             if isinstance(item, dict) and item.get('name'):
@@ -1315,6 +1745,28 @@ class CtkApp:
         self.blocked_box.delete('1.0', 'end')
         self.blocked_box.insert('end', '\n'.join(names))
         self._refresh_templates()
+        self.var_template.set(ai.templateName or '（无）')
+        # --- 自动行为 / 安全 ---
+        self.var_quiz.set(bool(cfg.quiz.enabled))
+        self.var_autoeat.set(bool(cfg.autoeat.enabled))
+        self.var_cmdblock_enabled.set(bool(cfg.commandBlock.enabled))
+        self.cmdblock_box.delete('1.0', 'end')
+        self.cmdblock_box.insert('end', '\n'.join(cfg.commandBlock.commands or []))
+        self.var_cmdblock_msg.set(cfg.commandBlock.message or '')
+        self.var_health_enabled.set(bool(cfg.healthAlert.enabled))
+        self.var_health_threshold.set(str(cfg.healthAlert.threshold))
+        self.var_health_cooldown.set(str(cfg.healthAlert.cooldownSeconds))
+        self.var_health_msg.set(cfg.healthAlert.message or '')
+        self.var_verify_enabled.set(bool(cfg.verify.enabled))
+        self.var_verify_title.set(cfg.verify.titleKeyword or '')
+        self.var_verify_name.set(cfg.verify.nameKeyword or '')
+        self.var_verify_delay.set(str(cfg.verify.clickDelayMs))
+        lf = cfg.logForward
+        self.var_logfwd_enabled.set(bool(lf.enabled))
+        self.var_logfwd_format.set(lf.format or '&7Log -> &c{log}')
+        _lf_levels = [str(x).lower() for x in (lf.levels or [])]
+        self.var_logfwd_error.set('error' in _lf_levels)
+        self.var_logfwd_warn.set('warn' in _lf_levels)
         # --- 文档转书 ---
         db = cfg.docBook
         self.var_book_lines.set(str(db.pageLines or 14))
@@ -1350,6 +1802,22 @@ class CtkApp:
         self.var_rc_autolobby_interval.set(str(rc.autoLobbyIntervalSeconds))
         self.var_rc_online.set(bool(rc.onlineCheckEnabled))
         self.var_rc_online_interval.set(str(rc.onlineCheckIntervalSeconds))
+        self.var_rc_online_reconnect.set(str(rc.onlineReconnectIntervalSeconds))
+        self.rc_triggers_box.delete('1.0', 'end')
+        self.rc_triggers_box.insert('end', '\n'.join(rc.customTriggers or []))
+        # --- 点歌 ---
+        song = cfg.song
+        self.var_song_trigger.set(song.trigger or '[点歌]')
+        self.var_song_stop_word.set(song.stopWord or '停止')
+        self.var_song_reply_enabled.set(bool(song.replyEnabled))
+        self.var_song_post_play_link.set(bool(song.postPlayLink))
+        self.var_song_instant_play.set(bool(song.instantPlay))
+        self.var_song_private_play.set(bool(song.privatePlay))
+        self.var_song_mod_url.set(song.modUrl or '')
+        self.var_song_reply_text.set(song.replyText or '')
+        self.var_song_reply_cooldown.set(str(song.replyCooldownSeconds))
+        self.var_song_netease_cookie.set(song.neteaseCookie or '')
+        self.var_song_play_text.set(song.playText or '{player} 点了一首 {music}')
         # --- 问答 ---
         qa_cfg = cfg.qa
         self.var_qa_enabled.set(bool(qa_cfg.enabled))
@@ -1386,20 +1854,44 @@ class CtkApp:
         self.var_misc_video_source.set(source_labels.get(misc.videoSource, '番剧追番榜'))
         self.var_misc_video_count.set(str(misc.videoCount))
         self.var_misc_video_cooldown.set(str(misc.videoCooldownSeconds))
+        self.var_misc_video_title.set(misc.videoTitle or '')
+        self.var_misc_video_item.set(misc.videoItemText or '')
+        self.var_misc_video_cool.set(misc.videoCoolText or '')
+        self.var_misc_video_fail.set(misc.videoFailText or '')
+        self.var_misc_bili_cookie.set(misc.biliCookie or '')
+        self.var_misc_bili_fav_id.set(str(misc.biliFavMediaId or 0))
+        self.var_misc_bili_fav_name.set(misc.biliFavName or '')
         self.var_misc_luck_enabled.set(bool(misc.luckEnabled))
+        self.var_misc_luck_max.set(str(misc.luckMax or 100))
+        self.var_misc_luck_text.set(misc.luckText or '')
         self.var_misc_checkin_enabled.set(bool(misc.checkinEnabled))
+        self.var_misc_checkin_money_min.set(str(misc.checkinMoneyMin))
+        self.var_misc_checkin_money_max.set(str(misc.checkinMoneyMax))
+        self.var_misc_checkin_streak_bonus.set(str(misc.checkinStreakBonus))
+        self.var_misc_checkin_item.set(misc.checkinItem or '')
+        self.var_misc_checkin_item_count.set(str(misc.checkinItemCount))
+        self.var_misc_checkin_money_cmd.set(misc.checkinMoneyCmd or '')
+        self.var_misc_checkin_item_cmd.set(misc.checkinItemCmd or '')
+        self.var_misc_checkin_text.set(misc.checkinText or '')
+        self.var_misc_checkin_repeat.set(misc.checkinRepeatText or '')
+        self.var_misc_checkin_off.set(misc.checkinOffText or '')
         self.var_fortune_enabled.set(bool(getattr(misc, 'fortuneEnabled', True)))
         self.var_fortune_title.set(getattr(misc, 'fortuneTitle', '【今日运势】{player}：{level}'))
         self.var_fortune_yi.set(getattr(misc, 'fortuneYiPrefix', '宜-'))
         self.var_fortune_ji.set(getattr(misc, 'fortuneJiPrefix', '忌-'))
         self.var_mass_gap.set(str(misc.massGapSeconds))
+        self.var_misc_mass_skipself.set(bool(misc.massSkipSelf))
         self.var_receipt_enabled.set(bool(misc.mcChatPrintEnabled))
         self.var_receipt_printer.set(misc.mcChatPrinterName or '')
         self.var_receipt_paper.set(str(misc.mcChatPaperWidth or 58))
+        self.var_misc_mcprint_ignore_cmd.set(bool(misc.mcChatPrintIgnoreCommands))
         self.var_receipt_maxper.set(str(misc.mcChatPrintMaxPerMinute or 20))
         self.var_receipt_dryrun.set(bool(misc.mcChatPrintDryRun))
-        theme = str(getattr(cfg.appearance, 'textTheme', 'auto') or 'auto')
-        self.var_theme.set({'dark': '深色', 'light': '浅色'}.get(theme, '跟随系统'))
+        ap = cfg.appearance
+        self.var_bg_image.set(ap.backgroundImage or '')
+        self.var_bg_darkness.set(str(ap.backgroundDarkness if ap.backgroundDarkness is not None else 40))
+        self.var_theme.set({'dark': '深色', 'light': '浅色'}.get(
+            str(getattr(ap, 'textTheme', 'auto') or 'auto'), '跟随系统'))
 
     def _gather_extended(self) -> bool:
         cfg = self.controller.config
@@ -1412,10 +1904,41 @@ class CtkApp:
         ai.temperature = max(0.0, min(2.0, self._as_float(self.var_ai_temp, 0.7)))
         ai.maxTokens = max(16, self._as_int(self.var_ai_maxtok, 1024))
         ai.timeoutSeconds = max(5, self._as_int(self.var_ai_timeout, 30))
+        ai.retryCount = max(0, self._as_int(self.var_ai_retry, 1))
+        ai.maxReplyMessages = max(1, self._as_int(self.var_ai_max_msgs, 3))
+        ai.maxCharsPerMessage = max(1, self._as_int(self.var_ai_max_chars, 100))
         ai.searchEnabled = bool(self.var_ai_search.get())
+        ai.searchProvider = (self.var_ai_search_provider.get() or 'bing').strip().lower()
+        ai.searchApiUrl = (self.var_ai_search_url.get() or '').strip()
+        ai.searchApiKey = (self.var_ai_search_key.get() or '').strip()
+        ai.searchMaxResults = max(1, self._as_int(self.var_ai_search_max, 5))
+        ai.searchTriggerRegex = (self.var_ai_search_trigger.get() or '').strip()
         ai.imageGenerationEnabled = bool(self.var_ai_image.get())
+        ai.imageModel = (self.var_ai_image_model.get() or 'gpt-image-1').strip() or 'gpt-image-1'
+        ai.idleChatEnabled = bool(self.var_ai_idle_enabled.get())
+        ai.idleChatCountMin = max(1, self._as_int(self.var_ai_idle_min, 1))
+        ai.idleChatCountMax = max(1, self._as_int(self.var_ai_idle_max, 1))
+        idle_items = []
+        for raw_line in (self.ai_idle_box.get('1.0', 'end') or '').splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            parts = line.split('|')
+            if len(parts) >= 3:
+                text = '|'.join(parts[:-2]).strip()
+                lo = self._text_int(parts[-2], 60)
+                hi = self._text_int(parts[-1], max(60, lo))
+            else:
+                text, lo, hi = line, 60, 300
+            if text:
+                idle_items.append({'text': text, 'min': lo, 'max': hi})
+        ai.idleChatItems = idle_items
         # --- 玩家 ---
+        ai.systemPrompt = self.prompt_box.get('1.0', 'end').strip()
+        template = (self.var_template.get() or '').strip()
+        ai.templateName = '' if template in ('', '（无）') else template
         ai.triggerRegex = (self.var_trigger.get() or '').strip()
+        ai.triggerEnabled = bool(self.var_trigger_enabled.get())
         ai.triggerCooldownSeconds = max(0, self._as_int(self.var_cooldown, 10))
         ai.contextEnabled = bool(self.var_ctx_enabled.get())
         ai.contextLength = max(0, self._as_int(self.var_ctx_len, 20))
@@ -1423,17 +1946,43 @@ class CtkApp:
         ai.autoReplyEnabled = bool(self.var_auto_reply.get())
         ai.scheduleEnabled = bool(self.var_schedule.get())
         ai.scheduleIntervalSeconds = max(5, self._as_int(self.var_schedule_interval, 30))
-        ai.systemPrompt = self.prompt_box.get('1.0', 'end').strip()
+        ai.restrictionEnabled = bool(self.var_restriction.get())
         regex_text = (self.var_blocked_regex.get() or '').strip()
-        ai.blockedRegexPatterns = [p.strip() for p in re.split(r'[,，\n]', regex_text) if p.strip()]
+        ai.blockedRegexPatterns = [p.strip() for p in re.split(r'[;,，\n]', regex_text) if p.strip()]
         blocked_names = [line.strip() for line in
                          (self.blocked_box.get('1.0', 'end') or '').splitlines()
                          if line.strip()]
         ai.blockedPlayers = [{'name': name} for name in blocked_names]
-        enabled = bool(self.var_ai_enabled_cfg.get())
+        enabled = bool(self.var_ai.get())
         ai.enabled = enabled
+        # --- 自动行为与安全 ---
+        cfg.quiz.enabled = bool(self.var_quiz.get())
+        cfg.autoeat.enabled = bool(self.var_autoeat.get())
+        cb = cfg.commandBlock
+        cb.enabled = bool(self.var_cmdblock_enabled.get())
+        cb.commands = [line.strip() for line in
+                       (self.cmdblock_box.get('1.0', 'end') or '').splitlines()
+                       if line.strip()]
+        cb.message = (self.var_cmdblock_msg.get() or '').strip()
+        cfg.healthAlert.enabled = bool(self.var_health_enabled.get())
+        cfg.healthAlert.threshold = self._as_int(self.var_health_threshold, 6)
+        cfg.healthAlert.cooldownSeconds = self._as_int(self.var_health_cooldown, 30)
+        cfg.healthAlert.message = (self.var_health_msg.get() or '').strip()
+        cfg.verify.enabled = bool(self.var_verify_enabled.get())
+        cfg.verify.titleKeyword = (self.var_verify_title.get() or '').strip()
+        cfg.verify.nameKeyword = (self.var_verify_name.get() or '').strip()
+        cfg.verify.clickDelayMs = self._as_int(self.var_verify_delay, 250)
+        cfg.logForward.enabled = bool(self.var_logfwd_enabled.get())
+        cfg.logForward.format = (self.var_logfwd_format.get() or '').strip()
+        lf_levels = []
+        if self.var_logfwd_error.get():
+            lf_levels.append('error')
+        if self.var_logfwd_warn.get():
+            lf_levels.append('warn')
+        cfg.logForward.levels = lf_levels or ['error']
         # --- 文档转书 ---
         db = cfg.docBook
+        db.pageChars = int(docbook.MAX_PAGE_CHARS)
         db.pageLines = max(1, min(14, self._as_int(self.var_book_lines, 14)))
         db.pagesPerBook = max(1, min(100, self._as_int(self.var_book_pages, 100)))
         db.signBook = bool(self.var_book_sign.get())
@@ -1452,23 +2001,38 @@ class CtkApp:
         roster.researchIntervalSeconds = max(10, self._as_int(self.var_roster_interval, 180))
         # --- QQ ---
         qq = cfg.qq
-        framework = (self.var_qq_framework.get() or 'snowluma').strip()
-        if framework not in ('snowluma', 'napcat'):
-            framework = 'snowluma'
+        framework = self._qq_framework_value()
         qq.framework = framework
-        endpoint = qq.active()
-        endpoint.launcherPath = (self.var_qq_path.get() or '').strip()
-        mode = (self.var_qq_mode.get() or 'forward').strip()
-        endpoint.mode = mode if mode in ('forward', 'reverse') else 'forward'
-        endpoint.url = (self.var_qq_url.get() or '').strip() or 'ws://127.0.0.1:3001'
-        endpoint.accessToken = (self.var_qq_token.get() or '').strip()
-        qq.toolTrigger = (self.var_qq_tool_trigger.get() or '').strip() or '[AI工具]'
+        self._store_qq_endpoint_widgets(framework)
+        qq.enabled = bool(self.var_qq_enabled.get())
         qq.groups = [g.strip() for g in re.split(r'[,，\s]+',
                                                 self.var_qq_groups.get() or '') if g.strip()]
+        qq.format = (self.var_qq_format.get() or '').strip()
+        qq.toolTrigger = (self.var_qq_tool_trigger.get() or '').strip() or '[AI工具]'
         qq.qqToMcEnabled = bool(self.var_qq_to_mc.get())
         qq.forwardRequireToolTrigger = bool(self.var_qq_require_tool.get())
         qq.mcToQqEnabled = bool(self.var_mc_to_qq.get())
         qq.mcTrigger = (self.var_mc_trigger.get() or '[sentQ]').strip() or '[sentQ]'
+        qq.mcTargetGroup = (self.var_mc2qq_group.get() or '').strip()
+        qq.mcFormat = (self.var_mc2qq_format.get() or '').strip()
+        qq.mcCooldownSeconds = self._as_int(self.var_mc2qq_cooldown, 3)
+        qq.mcSuccessMsg = (self.var_mc2qq_ok.get() or '').strip()
+        qq.mcFailureMsg = (self.var_mc2qq_fail.get() or '').strip()
+        qq.imageAsLink = bool(self.var_qq_image_link.get())
+        qq.imageHttpHost = (self.var_qq_img_host.get() or '').strip()
+        qq.imageHttpPort = self._as_int(self.var_qq_img_port, 8767)
+        qq.imagePublicBase = (self.var_qq_img_base.get() or '').strip()
+        qq.webApiEnabled = bool(self.var_qq_web_api.get())
+        qq.webApiToken = (self.var_qq_web_token.get() or '').strip()
+        qq.webMode = (self.var_qq_web_mode.get() or 'local').strip()
+        qq.imagePreserveName = bool(self.var_qq_img_preserve.get())
+        qq.mediaMaxMB = self._as_int(self.var_qq_media_max, 100)
+        qq.mediaMinFreeMB = self._as_int(self.var_qq_media_min_free, 200)
+        qq.mediaAutoClean = bool(self.var_qq_media_clean.get())
+        qq.mediaKeepDays = self._as_int(self.var_qq_media_keep, 7)
+        qq.mediaMaxTotalMB = self._as_int(self.var_qq_media_total, 2048)
+        qq.autoReconnect = bool(self.var_qq_autoreconnect.get())
+        qq.healthCheckSeconds = self._as_int(self.var_qq_health, 30)
         # --- 重连 ---
         rc = cfg.reconnect
         rc.enabled = bool(self.var_rc_enabled.get())
@@ -1484,6 +2048,23 @@ class CtkApp:
         rc.autoLobbyIntervalSeconds = max(1, self._as_int(self.var_rc_autolobby_interval, 300))
         rc.onlineCheckEnabled = bool(self.var_rc_online.get())
         rc.onlineCheckIntervalSeconds = max(1, self._as_int(self.var_rc_online_interval, 60))
+        rc.onlineReconnectIntervalSeconds = max(1, self._as_int(self.var_rc_online_reconnect, 30))
+        rc.customTriggers = [line.strip() for line in
+                             (self.rc_triggers_box.get('1.0', 'end') or '').splitlines()
+                             if line.strip()] or ['You were kicked from lobby']
+        # --- 点歌 ---
+        song = cfg.song
+        song.trigger = (self.var_song_trigger.get() or '').strip() or '[点歌]'
+        song.stopWord = (self.var_song_stop_word.get() or '').strip() or '停止'
+        song.replyEnabled = bool(self.var_song_reply_enabled.get())
+        song.postPlayLink = bool(self.var_song_post_play_link.get())
+        song.instantPlay = bool(self.var_song_instant_play.get())
+        song.privatePlay = bool(self.var_song_private_play.get())
+        song.modUrl = (self.var_song_mod_url.get() or '').strip()
+        song.replyText = (self.var_song_reply_text.get() or '').strip()
+        song.replyCooldownSeconds = self._as_int(self.var_song_reply_cooldown, 20)
+        song.neteaseCookie = (self.var_song_netease_cookie.get() or '').strip()
+        song.playText = (self.var_song_play_text.get() or '').strip()
         # --- 杂项 ---
         misc = cfg.misc
         misc.videoEnabled = bool(self.var_misc_video_enabled.get())
@@ -1492,29 +2073,54 @@ class CtkApp:
         misc.videoSource = keys.get(self.var_misc_video_source.get(), 'anime')
         misc.videoCount = max(1, min(10, self._as_int(self.var_misc_video_count, 3)))
         misc.videoCooldownSeconds = max(0, self._as_int(self.var_misc_video_cooldown, 30))
+        misc.videoTitle = (self.var_misc_video_title.get() or '').strip()
+        misc.videoItemText = (self.var_misc_video_item.get() or '').strip()
+        misc.videoCoolText = (self.var_misc_video_cool.get() or '').strip()
+        misc.videoFailText = (self.var_misc_video_fail.get() or '').strip()
+        misc.biliCookie = (self.var_misc_bili_cookie.get() or '').strip()
+        misc.biliFavMediaId = self._as_int(self.var_misc_bili_fav_id, 0)
+        misc.biliFavName = (self.var_misc_bili_fav_name.get() or '').strip()
         misc.luckEnabled = bool(self.var_misc_luck_enabled.get())
+        misc.luckMax = max(10, self._as_int(self.var_misc_luck_max, 100))
+        misc.luckText = (self.var_misc_luck_text.get() or '').strip()
         misc.checkinEnabled = bool(self.var_misc_checkin_enabled.get())
+        misc.checkinMoneyMin = self._as_int(self.var_misc_checkin_money_min, 100)
+        misc.checkinMoneyMax = self._as_int(self.var_misc_checkin_money_max, 300)
+        misc.checkinStreakBonus = self._as_int(self.var_misc_checkin_streak_bonus, 0)
+        misc.checkinItem = (self.var_misc_checkin_item.get() or '').strip()
+        misc.checkinItemCount = self._as_int(self.var_misc_checkin_item_count, 1)
+        misc.checkinMoneyCmd = (self.var_misc_checkin_money_cmd.get() or '').strip()
+        misc.checkinItemCmd = (self.var_misc_checkin_item_cmd.get() or '').strip()
+        misc.checkinText = (self.var_misc_checkin_text.get() or '').strip()
+        misc.checkinRepeatText = (self.var_misc_checkin_repeat.get() or '').strip()
+        misc.checkinOffText = (self.var_misc_checkin_off.get() or '').strip()
         misc.fortuneEnabled = bool(self.var_fortune_enabled.get())
-        misc.fortuneTitle = (self.var_fortune_title.get() or '').strip() or '【今日运势】{player}：{level}'
-        misc.fortuneYiPrefix = (self.var_fortune_yi.get() or '').strip() or '宜-'
-        misc.fortuneJiPrefix = (self.var_fortune_ji.get() or '').strip() or '忌-'
+        misc.fortuneTitle = (self.var_fortune_title.get() or '').strip()
+        misc.fortuneYiPrefix = (self.var_fortune_yi.get() or '').strip()
+        misc.fortuneJiPrefix = (self.var_fortune_ji.get() or '').strip()
         misc.massGapSeconds = max(0.0, self._as_float(self.var_mass_gap, 0.5))
+        misc.massSkipSelf = bool(self.var_misc_mass_skipself.get())
         misc.mcChatPrintEnabled = bool(self.var_receipt_enabled.get())
         misc.mcChatPrinterName = (self.var_receipt_printer.get() or '').strip()
         misc.mcChatPaperWidth = 80 if self._as_int(self.var_receipt_paper, 58) == 80 else 58
+        misc.mcChatPrintIgnoreCommands = bool(self.var_misc_mcprint_ignore_cmd.get())
         misc.mcChatPrintMaxPerMinute = max(0, self._as_int(self.var_receipt_maxper, 20))
         misc.mcChatPrintDryRun = bool(self.var_receipt_dryrun.get())
         # --- 数据存储 ---
         cfg.storage = self._storage_vars_to_config()
-        # --- 外观（只存主题偏好；CTk 界面用深色系布局）---
+        # --- 外观 ---
         theme = {'深色': 'dark', '浅色': 'light', '跟随系统': 'auto'}.get(
             self.var_theme.get(), 'auto')
+        cfg.appearance.backgroundImage = (self.var_bg_image.get() or '').strip()
+        cfg.appearance.backgroundDarkness = max(
+            0, min(100, self._as_int(self.var_bg_darkness, 40)))
         cfg.appearance.textTheme = theme
 
         ai.validate()
         cfg.validate()
         ok = ai.save()
         ok = cfg.save() and ok
+        self.var_ai_enabled_cfg.set(enabled)
         try:
             self.controller.sync_roster_runtime()
         except Exception:  # noqa: BLE001
@@ -1548,9 +2154,17 @@ class CtkApp:
         self.status_label.configure(text='已断开', text_color='#b0bec5')
 
     def _on_ai_toggle(self) -> None:
+        value = bool(self.var_ai.get())
+        if hasattr(self, 'var_ai_enabled_cfg'):
+            self.var_ai_enabled_cfg.set(value)
         if not self._gather_config():
             return
-        self.controller.set_ai_enabled(bool(self.var_ai.get()))
+        self.controller.set_ai_enabled(value)
+
+    def _on_ai_toggle_cfg(self) -> None:
+        value = bool(self.var_ai_enabled_cfg.get())
+        self.var_ai.set(value)
+        self._on_ai_toggle()
 
     def _on_send_chat(self, var=None) -> None:
         source = var or self.var_chat
@@ -1599,14 +2213,22 @@ class CtkApp:
 
     def _bot_trigger(self) -> str:
         try:
+            from .ai_player import _BRACKET_LITERAL, _compile_trigger, _split_top_level_commas
             regex = (self.controller.ai_config.triggerRegex or '').strip()
-            if regex:
-                first = regex.split(',')[0].strip().strip('[]')
-                if first:
-                    return '[' + first + ']'
+            for part in _split_top_level_commas(regex):
+                if _BRACKET_LITERAL.fullmatch(part):
+                    return part
+                sample = _regex_sample(part)
+                if sample:
+                    try:
+                        if _compile_trigger(part).search(sample):
+                            return sample
+                    except re.error:
+                        return part
+                return part
         except Exception:  # noqa: BLE001
             pass
-        return self._song_trigger()
+        return '[AI]'
 
     def _on_mass(self) -> None:
         text = (self.var_mass.get() or '').strip()
@@ -1620,7 +2242,21 @@ class CtkApp:
             messagebox.showwarning(APP_TITLE, '打开浏览器失败，请手动访问：' + url)
 
     def _open_legacy(self) -> None:
-        messagebox.showinfo(APP_TITLE, '旧界面请用命令打开：python main.py --legacy')
+        root = Path(__file__).resolve().parent.parent
+        main_py = root / 'main.py'
+        if getattr(sys, 'frozen', False):
+            cmd = [sys.executable, '--legacy']
+        else:
+            if not main_py.exists():
+                messagebox.showwarning(APP_TITLE, '找不到 main.py，无法启动旧界面。')
+                return
+            cmd = [sys.executable, str(main_py), '--legacy']
+        try:
+            subprocess.Popen(cmd, cwd=str(root))
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(APP_TITLE, '启动旧界面失败：\n' + str(exc))
+            return
+        self._append_log('已打开旧界面（独立窗口），两个窗口不要同时连接同一服务器。', 'info')
 
     # ------------------------------------------------------------------
     def _set_scan_text(self, text: str) -> None:

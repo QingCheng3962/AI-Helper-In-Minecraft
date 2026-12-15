@@ -15,7 +15,7 @@ import threading
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .ai_player import AiPlayer, _BRACKET_LITERAL, _compile_trigger, _split_top_level_commas
 from .affinity import AffinityStore
@@ -271,7 +271,7 @@ class Controller:
             self._photo.pending_store().max_files = 200
         except Exception:  # noqa: BLE001
             pass
-        self._chat_dedupe: Dict[str, float] = {}
+        self._chat_dedupe: Dict[Tuple[str, str, str, str], float] = {}
         # ---- 问答（聊天抢答）：SQLite 题库/记录 + 出题状态机 ----
         from .quiz import QuizStore, QuizEngine
         self.quiz_store = QuizStore(Path(BASE_DIR) / 'quiz.db')
@@ -3262,12 +3262,19 @@ class Controller:
                 low = plain.lower()
                 if not any(k.lower() in low for k in keywords):
                     return
-            # 服务器会把玩家聊天当系统消息重播：3 秒内相同内容只记一次
+            # 3 秒内去重：必须带上来源（玩家/服务器）与发言者，避免不同玩家
+            # 或服务器公告恰好同文时被误丢；同来源同文重复才忽略。
             now = time.time()
-            last = self._chat_dedupe.get(plain)
+            dedupe_key = (
+                str(kind or '').strip().lower(),
+                str(player or '').strip().casefold(),
+                str(tag or '').strip().casefold(),
+                plain,
+            )
+            last = self._chat_dedupe.get(dedupe_key)
             if last is not None and now - last < 3.0:
                 return
-            self._chat_dedupe[plain] = now
+            self._chat_dedupe[dedupe_key] = now
             if len(self._chat_dedupe) > 200:
                 for k in list(self._chat_dedupe)[:100]:
                     self._chat_dedupe.pop(k, None)

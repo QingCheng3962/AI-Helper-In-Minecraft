@@ -1366,11 +1366,13 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         try:
             if date:
                 messages = [m for m in store.messages_for_date(date)
-                            if int(m.get('id') or 0) > since]
-                last_id = messages[-1]['id'] if messages else since
+                            if int(m.get('id') or 0) > since][:limit]
+                last_id = int(messages[-1]['id']) if messages else since
             else:
                 messages = store.since(since, limit)
-                last_id = store.last_id
+                # 返回本批最后一条的 id，而不是 store.last_id：超过 limit 时
+                # 客户端下一轮才能继续读到剩余消息，不会永久漏读。
+                last_id = int(messages[-1]['id']) if messages else since
         except Exception:  # noqa: BLE001
             messages, last_id = [], 0
         self._json(200, {'ok': True, 'last_id': last_id, 'messages': messages})

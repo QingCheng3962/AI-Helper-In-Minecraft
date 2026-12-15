@@ -86,7 +86,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1   # 15 个版本 -> dist/
 - 填 **自己的网易云 Cookie**（含 `MUSIC_U`，浏览器里抓）→ 点「保存 Cookie」；
 - 「停止」按钮。
 
-> **26.x 版没有游戏内界面**（Minecraft 26.x 的渲染 API 大改），点歌/播放/兜底功能一样，只是没有这个界面。
+> **1.21.x 与 26.x 都有游戏内「点歌台」界面**（26.x 使用新版渲染 API，Java 25）。
 
 ## 指令（在聊天里发）
 
@@ -146,19 +146,19 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1   # 15 个版本 -> dist/
 需要 **JDK 25**（Fabric Loom 1.19 要求）。
 
 - **1.21.x**：用 **Mojang 官方映射（mojmap）** + 重映射 Loom；源码在 `src/main/java` + `src/legacy/java`（含界面）。
-- **26.x**：Minecraft 已**未混淆**且渲染 API 大改 → 用**非重映射** Loom、Java **25**、无 mappings；源码在 `src/main/java` + `src/modern/java`（无界面）。
+- **26.x**：Minecraft 已**未混淆**且渲染 API 大改 → 用**非重映射** Loom、Java **25**、无 mappings；源码在 `src/main/java` + `src/modern/java`（含游戏内界面）。
 
 ```bash
 ./gradlew build "-Pmcver=1.21.11"        # 单版本 (Windows)
 powershell -ExecutionPolicy Bypass -File build_all.ps1   # 1.21.1~26.2 全量
 ```
 
-产物在 `dist/`，命名 **`Song_<项目版本>_<游戏版本>.jar`**，例如 `Song_0.1.0_1.21.11.jar`。
+产物在 `dist/`，命名 **`AI-Helper-In-Minecraft-<项目版本>-Client-<游戏版本>.jar`**，例如 `AI-Helper-In-Minecraft-0.3.10-fixed-Client-1.21.11.jar`。
 
 ## 已知限制
 
 - 只有**装了本 Mod** 的玩家能被“送到”歌；音频走系统设备（不跟随游戏内音量滑条，在配置里调 `volume`）。
-- 26.x 无游戏内「点歌台」界面。
+- 1.21.x 与 26.x 都带游戏内「点歌台」界面。
 - 直链有约 20 分钟有效期，点歌即播没问题。
 - 服务器如果连 `/msg` 私聊也做链接过滤，混淆直链同样能过（消息里没有 `http`/`://`/`.`）。
 

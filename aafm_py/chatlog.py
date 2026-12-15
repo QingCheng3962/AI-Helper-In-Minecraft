@@ -166,7 +166,9 @@ class ChatLogStore:
         limit = max(1, min(1000, int(limit or 300)))
         with self._lock:
             out = [it for it in self._entries if int(it['id']) > int(last_id)]
-        return out[-limit:]
+        # 从最旧的未读开始返回；调用方用返回列表最后一条的 id 推进游标，
+        # 突发超过 limit 时下一轮继续取，不能直接跳到全局 last_id。
+        return out[:limit]
 
     def recent(self, limit: int = 200) -> List[Dict[str, Any]]:
         limit = max(1, min(2000, int(limit or 200)))

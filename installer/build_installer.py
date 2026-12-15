@@ -38,7 +38,7 @@ NPM_CMD = Path(r'C:\Program Files\nodejs\npm.cmd')
 NAPCAT_DIR = ROOT / 'NapCat'
 SNOWLUMA_DIR = Path(r'D:\SnowLuma-v1.14.22-win-x64')
 MOD_VERSION = '0.4.1'
-CLIENT_GAME_VERSION = '1.20-26.3'
+CLIENT_GAME_VERSION = '1.21.1-26.2'
 MAGIC = b'AAFMINS1'
 FOOTER = 48
 
@@ -115,7 +115,8 @@ def stage_app() -> None:
     mod_dist = ROOT / 'mc-song-mod' / 'dist'
     if mod_dist.is_dir():
         (PAYLOAD / 'Mod').mkdir(parents=True, exist_ok=True)
-        mod_jars = sorted(mod_dist.glob('AI-Helper-In-Minecraft_*.jar')) or sorted(mod_dist.glob('Song_*.jar'))
+        # 只收规范命名的客户端 jar：AI-Helper-In-Minecraft-<版本>-Client-<MC版本>.jar
+        mod_jars = sorted(mod_dist.glob('AI-Helper-In-Minecraft-*-Client-*.jar'))
         for jar in mod_jars:
             shutil.copy2(jar, PAYLOAD / 'Mod' / jar.name)
         mod_readme = ROOT / 'mc-song-mod' / 'README.md'

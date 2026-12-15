@@ -88,7 +88,7 @@ base {
     archivesName = "AI-Helper-In-Minecraft-${project.mod_version}-Client-${mcver}"
 }
 
-// 产物名固定为 AI-Helper-In-Minecraft_<版本>_<游戏版本>.jar（去掉 Loom 自动追加的 -<version>）
+// 产物名固定为 AI-Helper-In-Minecraft-<版本>-Client-<游戏版本>.jar（去掉 Loom 自动追加的 -<version>）
 tasks.named('jar') {
     archiveVersion = ''
 }

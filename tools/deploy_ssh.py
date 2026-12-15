@@ -17,6 +17,10 @@
     set AHIM_SSH_PASS=xxxx                      # 远端 Administrator 的密码
     python tools/deploy_ssh.py --host 192.168.1.100 --target "C:\\Users\\Administrator\\Desktop\\AI Helper In Minecraft v0.4.1" --restart
 
+    # 如远端主机公钥不在默认 known_hosts 里，先 ssh-keyscan 或显式指定：
+    set AHIM_SSH_KNOWN_HOSTS=C:\\Users\\HI\\.ssh\\known_hosts
+    python tools/deploy_ssh.py --host ... --known-hosts ... --target ... --dry-run
+
     # 只看会传哪些文件，不真的上传
     python tools/deploy_ssh.py --host ... --target ... --dry-run
 """
@@ -69,12 +73,24 @@ def collect_files():
             and not b.lower().endswith(BLOCK_SUFFIX)]
 
 
-def connect(host, user, password, port=22):
+def connect(host, user, password, port=22, known_hosts=None):
     import paramiko
     cli = paramiko.SSHClient()
-    cli.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    cli.connect(host, port=port, username=user, password=password,
-                timeout=20, banner_timeout=30, auth_timeout=30)
+    # 必须校验远端主机指纹，禁止自动信任未知主机（防中间人）。
+    hosts_file = known_hosts or os.environ.get('AHIM_SSH_KNOWN_HOSTS', '')
+    try:
+        if hosts_file:
+            cli.load_host_keys(os.path.expanduser(hosts_file))
+        else:
+            cli.load_system_host_keys()
+        cli.set_missing_host_key_policy(paramiko.RejectPolicy())
+        cli.connect(host, port=port, username=user, password=password,
+                    timeout=20, banner_timeout=30, auth_timeout=30)
+    except Exception as exc:  # noqa: BLE001
+        cli.close()
+        hint = ('请先把远端主机公钥加入 known_hosts（ssh-keyscan -p %d %s >> ~/.ssh/known_hosts），'
+                '或用 --known-hosts / AHIM_SSH_KNOWN_HOSTS 指定文件。' % (port, host))
+        raise SystemExit('SSH 连接或主机指纹校验失败：%s\n%s' % (exc, hint)) from exc
     return cli
 
 
@@ -137,7 +153,7 @@ Start-Sleep -Milliseconds 120
 '''
 
 
-def ps_connect(cli, user, password):
+def ps_connect(cli):
     """点一下 GUI 的「连接」按钮：网页图片服务只有在连接后才启动。"""
     ps1 = 'C:\\Users\\Administrator\\_click_connect.ps1'
     sftp = cli.open_sftp()
@@ -146,14 +162,15 @@ def ps_connect(cli, user, password):
     sftp.close()
     stamp = 'AHIM_DEPLOY_CONNECT'
     run(cli, 'schtasks /delete /tn "%s" /f' % stamp)
+    # 用 SSH 当前登录用户创建交互式计划任务，不传 /ru /rp（密码不进命令行/进程列表）。
     run(cli, 'schtasks /create /tn "%s" /tr "powershell -NoProfile -ExecutionPolicy Bypass -File %s" '
-        '/sc once /st 23:58 /ru %s /rp %s /it /f' % (stamp, ps1, user, password))
+        '/sc once /st 23:58 /it /f' % (stamp, ps1))
     run(cli, 'schtasks /run /tn "%s"' % stamp)
     time.sleep(6)
     print('  · 已触发「连接」按钮')
 
 
-def ps_restart(cli, target, user, password, py_exe):
+def ps_restart(cli, target, py_exe):
     """杀掉正在跑的 AHIM，再用计划任务在登录会话里重新拉起。"""
     stamp = 'AHIM_DEPLOY_RESTART'
     bat = posixpath.join(target, '_restart_ahim.bat').replace('/', '\\')
@@ -181,8 +198,9 @@ def ps_restart(cli, target, user, password, py_exe):
 
     run(cli, 'schtasks /delete /tn "%s" /f' % stamp)
     # /tr 里的路径本身带空格，必须再套一层引号，否则计划任务会报 0x80070002
-    run(cli, 'schtasks /create /tn "%s" /tr "\\"%s\\"" /sc once /st 23:58 /ru %s /rp %s /it /f'
-        % (stamp, bat, user, password))
+    # 用当前 SSH 用户建交互式任务，不把密码放进 /rp 或命令行。
+    run(cli, 'schtasks /create /tn "%s" /tr "\\"%s\\"" /sc once /st 23:58 /it /f'
+        % (stamp, bat))
     run(cli, 'schtasks /run /tn "%s"' % stamp)
     out, _ = run(cli, 'schtasks /query /tn "%s" /v /fo list' % stamp)
     for line in out.splitlines():
@@ -212,6 +230,8 @@ def main():
     ap.add_argument('--user', default=os.environ.get('AHIM_SSH_USER', 'Administrator'))
     ap.add_argument('--password', default=os.environ.get('AHIM_SSH_PASS', ''))
     ap.add_argument('--port', type=int, default=22)
+    ap.add_argument('--known-hosts', default=os.environ.get('AHIM_SSH_KNOWN_HOSTS', ''),
+                    help='known_hosts 文件（默认系统 ~/.ssh/known_hosts，需先信任远端主机指纹）')
     ap.add_argument('--target', default=os.environ.get('AHIM_SSH_TARGET', ''))
     ap.add_argument('--py-exe', default=os.environ.get('AHIM_PY_EXE', 'python'))
     ap.add_argument('--restart', action='store_true', help='发布完重启远端 AHIM')
@@ -233,7 +253,7 @@ def main():
         return 0
 
     pwd = args.password or getpass.getpass('远端 %s 的密码: ' % args.user)
-    cli = connect(args.host, args.user, pwd, args.port)
+    cli = connect(args.host, args.user, pwd, args.port, known_hosts=args.known_hosts)
     sftp = cli.open_sftp()
 
     stamp = dt.datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -267,9 +287,9 @@ def main():
 
     if args.restart:
         print('重启远端 AHIM …')
-        ps_restart(cli, args.target, args.user, pwd, args.py_exe)
+        ps_restart(cli, args.target, args.py_exe)
         time.sleep(8)
-        ps_connect(cli, args.user, pwd)          # 网页服务只在「连接」后启动，必须补点一下
+        ps_connect(cli)          # 网页服务只在「连接」后启动，必须补点一下
         ok_port, ok_mc = verify(cli, args.check_port, args.mc_host)
         print('   · 网页端口 %s: %s' % (args.check_port, 'OK' if ok_port else '未监听'))
         if args.mc_host:
