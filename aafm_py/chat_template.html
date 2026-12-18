@@ -126,6 +126,11 @@
   }
   .name::after{content:":"; color:#7f879b; font-weight:400}
   .msg.kind-server .name{color:#7ee787}
+  .avatar{
+    width:18px; height:18px; border-radius:4px; flex:0 0 auto;
+    align-self:center; object-fit:cover; image-rendering:pixelated;
+    background:rgba(255,255,255,.06);
+  }
   .tag{
     display:inline-block; flex:0 0 auto;
     font-size:11px; line-height:1;
@@ -145,6 +150,7 @@
   @media (max-width:640px){
     h1{font-size:21px}
     .msg{font-size:13.5px;padding:6px 10px}
+    .avatar{width:16px;height:16px}
     .time{font-size:10.5px;margin-right:6px}
   }
   @media (prefers-reduced-motion:reduce){

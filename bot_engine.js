@@ -262,6 +262,52 @@ try {
 
 const engineLogger = makeLogger();
 
+// --- 扩展功能（v0.4.3）：Tweakeroo / TweakerMore / 自动钓鱼 / 容器区域 / 投影打印 ---
+let FeatureManager = null;
+let Printer = null;
+try {
+    FeatureManager = require('./features').FeatureManager;
+} catch (e) {
+    logError('features module not available: ' + e.message);
+}
+try {
+    Printer = require('./printer').Printer;
+} catch (e) {
+    logError('printer module not available: ' + e.message);
+}
+let featureManager = null;
+let printer = null;
+if (FeatureManager) {
+    try {
+        featureManager = new FeatureManager(bot, {
+            log: (level, message) => log(level, message),
+            emit: (obj) => emitEvent(obj)
+        });
+        featureManager.applyConfig(config.features || {});
+    } catch (e) {
+        logError('features init: ' + e.message);
+    }
+}
+if (Printer) {
+    try {
+        printer = new Printer(bot, {
+            log: (level, message) => log(level, message),
+            emit: (obj) => {
+                // 打印开始/结束时同步 FeatureManager 的“打印中”标记，避免容器区域抢操作
+                if (featureManager) {
+                    if (obj && obj.event === 'printerResult') featureManager.setPrinterActive(false);
+                }
+                emitEvent(obj);
+            },
+            pathfinder: pathfinderPlugin
+                ? { pathfinder: pathfinderPlugin, goals: PathfinderGoals, Movements: PathfinderMovements }
+                : null
+        });
+    } catch (e) {
+        logError('printer init: ' + e.message);
+    }
+}
+
 if (QuizHandler) {
     const quizConfig = {
         quiz: {
@@ -577,6 +623,8 @@ bot.on('end', (reason) => {
     endEmitted = true;
     stopMovement();
     if (autoEat) autoEat.stop();
+    if (featureManager) { try { featureManager.stop(); } catch (e) { /* ignore */ } }
+    if (printer) { try { printer.stop(); } catch (e) { /* ignore */ } }
     if (unlockTimer) { clearTimeout(unlockTimer); unlockTimer = null; }
     // ensureEnd() 已经上报过（连接/认证阶段失败）时只做清理，避免 Python 收到两次 end。
     if (firstEnd) emitEvent({ event: 'end', reason: reason == null ? '' : String(reason) });
@@ -763,6 +811,36 @@ function handleLocalBotCommand(content) {
     return false;
 }
 
+function collectBotState() {
+    if (!bot || !bot.entity || !bot.entity.position) return null;
+    const p = bot.entity.position;
+    const yaw = Number(bot.entity.yaw) || 0;
+    const pitch = Number(bot.entity.pitch) || 0;
+    const dx = -Math.sin(yaw);
+    const dz = Math.cos(yaw);
+    let facing = 'south';
+    if (Math.abs(dx) > Math.abs(dz)) facing = dx > 0 ? 'east' : 'west';
+    else facing = dz > 0 ? 'south' : 'north';
+    const facingZh = { north: '北', south: '南', east: '东', west: '西' }[facing];
+    let time = bot.time || {};
+    let timeOfDay = Number(time.timeOfDay);
+    if (!Number.isFinite(timeOfDay)) timeOfDay = 0;
+    let isDay = time.isDay;
+    if (isDay === undefined) isDay = (timeOfDay % 24000) < 13000;
+    const dim = String((bot.game && bot.game.dimension) || 'minecraft:overworld');
+    return {
+        x: Number(p.x), y: Number(p.y), z: Number(p.z),
+        block: { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) },
+        yaw, pitch, facing, facingZh,
+        dimension: dim,
+        gameMode: String((bot.game && bot.game.gameMode) || ''),
+        timeOfDay, day: Number(time.day) || 0, isDay: !!isDay,
+        username: bot.username || '',
+        health: Number(bot.health) || 0,
+        food: Number(bot.food) || 0
+    };
+}
+
 // --- Stdin commands ---
 const rl = readline.createInterface({ input: process.stdin, terminal: false });
 
@@ -827,6 +905,58 @@ function handleCommand(cmd) {
             break;
         case 'stopMove':
             stopMovement();
+            break;
+        case 'setFeatures':
+            try {
+                if (featureManager) featureManager.applyConfig(cmd.features || {});
+            } catch (e) {
+                logError('setFeatures: ' + ((e && e.message) || e));
+            }
+            break;
+        case 'printerStart':
+            if (!printer) {
+                emitEvent({ event: 'printerResult', ok: false, stopped: false, message: '投影打印模块不可用。' });
+                break;
+            }
+            try {
+                const r = printer.start(cmd.job || {});
+                if (r && r.ok) {
+                    if (featureManager) featureManager.setPrinterActive(true);
+                    emitEvent({ event: 'printerProgress', mode: (cmd.job && cmd.job.mode) || 'print',
+                                done: 0, total: 0, placed: 0, skipped: 0, missing: 0, failed: 0 });
+                } else {
+                    emitEvent({ event: 'printerResult', ok: false, stopped: false,
+                                message: (r && r.message) || '无法开始打印。' });
+                }
+            } catch (e) {
+                emitEvent({ event: 'printerResult', ok: false, stopped: false,
+                            message: '启动打印失败：' + ((e && e.message) || e) });
+            }
+            break;
+        case 'printerControl':
+            try {
+                if (printer) {
+                    const action = String(cmd.action || 'stop');
+                    if (action === 'pause') printer.pause();
+                    else if (action === 'resume') printer.resume();
+                    else printer.stop();
+                }
+            } catch (e) {
+                logError('printerControl: ' + ((e && e.message) || e));
+            }
+            break;
+        case 'printerAnswer':
+            try {
+                if (printer) printer.answer(!!cmd.skip);
+            } catch (e) { /* ignore */ }
+            break;
+        case 'reportState':
+            try {
+                emitEvent({ event: 'botState', state: collectBotState(), reqId: cmd.reqId || 0 });
+            } catch (e) {
+                emitEvent({ event: 'botState', state: null, reqId: cmd.reqId || 0,
+                            message: String((e && e.message) || e) });
+            }
             break;
         case 'ping':
             emitEvent({ event: 'pong' });

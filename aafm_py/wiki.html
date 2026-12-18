@@ -5,323 +5,244 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Helper In Minecraft · 使用百科</title>
 <style>
+  /* 素雅 Wiki 风格：浅色底、正文黑字、蓝色链接、灰色边框表格（参考 Minecraft Wiki） */
   :root{
-    --bg:#05060b;
-    --panel:rgba(14,16,24,.58);
-    --panel-2:rgba(18,21,32,.72);
-    --brd:rgba(255,255,255,.09);
-    --txt:#e6e9f0;
-    --dim:#8b93a7;
-    --dim-2:#6d7590;
-    --acc:#9db4ff;
-    --acc-2:#7ff0e0;
-    --pink:#c9a6ff;
-    --ok:#68d391;
-    --warn:#f6c860;
-    --bad:#ff7d7d;
-    --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+    --page:#ffffff;
+    --text:#202122;
+    --muted:#54595d;
+    --link:#3366cc;
+    --link-visited:#795cb2;
+    --border:#a2a9b1;
+    --border-light:#c8ccd1;
+    --soft:#f8f9fa;
+    --soft-2:#eaecf0;
+    --mono:Consolas,"Cascadia Mono","Courier New",monospace;
   }
   *{box-sizing:border-box}
-  html{scroll-behavior:smooth; scroll-padding-top:92px; overflow-x:hidden}
+  html{scroll-behavior:smooth; scroll-padding-top:16px}
   html,body{margin:0;padding:0}
   body{
-    min-height:100vh;
-    background:var(--bg);
-    color:var(--txt);
-    font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,"Noto Sans SC",sans-serif;
-    font-size:15px; line-height:1.72;
-    -webkit-font-smoothing:antialiased;
+    background:var(--page);
+    color:var(--text);
+    font-family:"Segoe UI","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;
+    font-size:14.5px;
+    line-height:1.75;
     overflow-x:hidden;
   }
+  .bg,.vignette,.dot{display:none}
 
-  /* ---------- 背景 ---------- */
-  .bg{
-    position:fixed; inset:0; z-index:-1; pointer-events:none; contain:strict;
-    background:
-      radial-gradient(58vmax 58vmax at 16% 8%, rgba(70,40,150,.40), rgba(70,40,150,0) 62%),
-      radial-gradient(52vmax 52vmax at 88% 18%, rgba(10,110,125,.30), rgba(10,110,125,0) 62%),
-      radial-gradient(60vmax 60vmax at 58% 98%, rgba(120,25,90,.32), rgba(120,25,90,0) 64%),
-      #05060b;
-  }
-  .vignette{
-    position:fixed; inset:0; z-index:-1; pointer-events:none;
-    background:radial-gradient(ellipse at 50% 0%,rgba(0,0,0,0) 38%,rgba(0,0,0,.66) 100%);
-  }
+  a{color:var(--link); text-decoration:none}
+  a:hover{text-decoration:underline}
+  a:visited{color:var(--link-visited)}
+  a.inline{color:var(--link)}
+  a.new{color:#d33}
 
   /* ---------- 顶栏 ---------- */
   .topbar{
-    position:sticky; top:0; z-index:20;
-    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
-    padding:14px 22px;
-    background:rgba(7,9,16,.92);
-    border-bottom:1px solid rgba(255,255,255,.08);
-    box-shadow:0 12px 24px -20px rgba(0,0,0,.95);
-    backdrop-filter:blur(6px);
+    display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+    max-width:1120px; margin:0 auto; padding:14px 20px 10px;
+    border-bottom:1px solid var(--border-light);
+    background:var(--page);
   }
-  .topbar .brand{display:flex; align-items:center; gap:10px; min-width:0}
-  .topbar .dot{
-    width:9px;height:9px;border-radius:50%;
-    background:linear-gradient(135deg,var(--acc),var(--acc-2));
-    box-shadow:0 0 12px rgba(140,180,255,.85);
-  }
+  .topbar .brand{display:flex; align-items:baseline; gap:10px; min-width:0}
   .topbar h1{
-    margin:0; font-size:17px; font-weight:650; letter-spacing:.3px; white-space:nowrap;
-    background:linear-gradient(90deg,#9db4ff,#c9a6ff 48%,#7ff0e0);
-    -webkit-background-clip:text; background-clip:text; color:transparent;
+    margin:0; font-size:21px; font-weight:600; letter-spacing:0;
+    font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif;
+    color:var(--text);
   }
   .ver{
-    font-family:var(--mono); font-size:11.5px; color:#cfd6e6;
-    padding:2px 8px; border-radius:999px;
-    background:rgba(255,255,255,.06); border:1px solid var(--brd);
+    font-family:var(--mono); font-size:11.5px; color:var(--muted);
+    border:1px solid var(--border-light); border-radius:2px; padding:0 5px;
+    background:var(--soft);
   }
-  .topnav{display:flex; gap:6px; flex-wrap:wrap; margin-left:auto}
-  .topnav a{
-    display:inline-block; text-decoration:none; color:#c3cbe0; font-size:13px;
-    padding:5px 11px; border-radius:8px; border:1px solid transparent;
-  }
-  .topnav a:hover{background:rgba(255,255,255,.07); border-color:var(--brd); color:#fff}
-  .searchwrap{position:relative}
+  .topnav{display:flex; gap:14px; flex-wrap:wrap; margin-left:auto; font-size:13.5px}
+  .topnav a{color:var(--link); text-decoration:none; padding:2px 0}
+  .topnav a:hover{text-decoration:underline}
+  .searchwrap{position:relative; flex:0 1 200px}
   .searchwrap input{
-    width:190px; padding:7px 30px 7px 11px;
-    font-size:13px; color:var(--txt);
-    background:rgba(255,255,255,.05); border:1px solid var(--brd); border-radius:9px;
-    outline:none;
+    width:100%; padding:4px 8px; font-size:13px; color:var(--text);
+    background:#fff; border:1px solid var(--border-light); border-radius:2px;
+    outline:none; font-family:inherit;
   }
-  .searchwrap input:focus{border-color:rgba(158,180,255,.55); box-shadow:0 0 0 3px rgba(120,150,255,.12)}
-  .searchwrap input::placeholder{color:#6b7387}
+  .searchwrap input:focus{border-color:var(--link); box-shadow:0 0 0 2px rgba(51,102,204,.15)}
   .searchwrap .hint{
-    position:absolute; right:9px; top:50%; transform:translateY(-50%);
-    font-family:var(--mono); font-size:11px; color:#5e667c; pointer-events:none;
+    position:absolute; right:7px; top:50%; transform:translateY(-50%);
+    font-family:var(--mono); font-size:11px; color:var(--border); pointer-events:none;
   }
 
   /* ---------- 布局 ---------- */
   .shell{
-    max-width:1180px; margin:0 auto; padding:26px 22px 90px;
-    display:grid; grid-template-columns:236px minmax(0,1fr); gap:26px; align-items:start;
+    max-width:1120px; margin:0 auto; padding:14px 20px 70px;
+    display:grid; grid-template-columns:220px minmax(0,1fr); gap:26px; align-items:start;
   }
-  .toc{
-    position:sticky; top:86px;
-    max-height:calc(100vh - 110px); overflow:auto;
-    padding:14px 12px 18px;
-    background:linear-gradient(180deg,rgba(13,15,23,.66),rgba(13,15,23,.46));
-    border:1px solid var(--brd); border-radius:14px;
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.04);
-  }
-  .toc .toc-title{
-    font-size:11.5px; letter-spacing:1.4px; text-transform:uppercase;
-    color:var(--dim-2); margin:2px 8px 10px;
-  }
-  .toc ul{list-style:none; margin:0 0 12px; padding:0}
-  .toc li{margin:1px 0}
-  .toc a{
-    display:block; text-decoration:none; color:#aab2c6;
-    font-size:13.2px; padding:5px 9px; border-radius:8px;
-    border-left:2px solid transparent;
-  }
-  .toc a:hover{background:rgba(255,255,255,.06); color:#fff}
-  .toc a.on{
-    color:#fff; background:rgba(120,150,255,.14);
-    border-left-color:var(--acc);
-  }
-  .toc .grp{font-size:11.5px; color:#5f687f; padding:9px 9px 3px; letter-spacing:.6px}
-  .toc .hidden{display:none}
-
   main{min-width:0}
 
-  /* ---------- 首页头 ---------- */
+  /* ---------- 目录 ---------- */
+  .toc{
+    position:sticky; top:12px; max-height:calc(100vh - 32px); overflow:auto;
+    padding:10px 10px 12px;
+    background:var(--soft);
+    border:1px solid var(--border-light);
+    border-radius:2px;
+    font-size:13px;
+  }
+  .toc .toc-title{
+    font-weight:700; font-size:13.5px; color:var(--text);
+    margin:0 0 6px; padding-bottom:5px; border-bottom:1px solid var(--border-light);
+  }
+  .toc ul{list-style:none; margin:0; padding:0}
+  .toc li{margin:0}
+  .toc li.grp{
+    margin:9px 0 2px; font-weight:700; color:var(--muted); font-size:12.5px;
+    padding:0 4px;
+  }
+  .toc a{
+    display:block; color:var(--link); padding:2px 5px; border-radius:2px; line-height:1.55;
+  }
+  .toc a:hover{text-decoration:underline; background:#eaf3ff}
+  .toc a.on{background:#eaf3ff; font-weight:600}
+  .toc li.hidden{display:none}
+
+  /* ---------- 标题与正文 ---------- */
   .hero{
-    padding:26px 24px 22px; margin-bottom:20px;
-    background:linear-gradient(180deg,rgba(16,18,28,.72),rgba(12,14,22,.52));
-    border:1px solid var(--brd); border-radius:18px;
-    box-shadow:0 22px 60px -30px rgba(0,0,0,.9), inset 0 1px 0 rgba(255,255,255,.05);
+    padding:0 0 12px; margin:0 0 6px;
   }
-  .hero .kicker{
-    font-size:11.5px; letter-spacing:1.6px; text-transform:uppercase; color:var(--dim-2);
-  }
+  .hero .kicker{display:none}
   .hero h2{
-    margin:6px 0 10px; font-size:25px; line-height:1.35; letter-spacing:.3px;
-    background:linear-gradient(90deg,#a9c0ff,#cdb0ff 52%,#8ff2e2);
-    -webkit-background-clip:text; background-clip:text; color:transparent;
+    margin:0 0 8px; font-size:26px; font-weight:400; line-height:1.3;
+    font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif;
+    border-bottom:1px solid var(--border); padding-bottom:5px;
   }
-  .hero p{margin:0 0 6px; color:#c3cade}
-  .hero .meta{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+  .hero p{margin:8px 0}
+  .hero .meta{margin-top:10px; display:flex; flex-wrap:wrap; gap:6px}
   .chip{
-    font-size:12px; color:#cfd6e6; padding:4px 10px; border-radius:999px;
-    background:rgba(255,255,255,.05); border:1px solid var(--brd);
+    font-size:12px; color:var(--muted); background:var(--soft);
+    border:1px solid var(--border-light); border-radius:2px; padding:1px 7px;
   }
-  .chip b{color:#fff; font-weight:600}
+  .chip b{color:var(--text)}
 
-  /* ---------- 角色卡 ---------- */
-  .roles{display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin:18px 0 6px}
-  .role{
-    display:block; text-decoration:none; color:inherit;
-    padding:15px 16px; border-radius:14px;
-    background:rgba(255,255,255,.035);
-    border:1px solid var(--brd);
-    transition:transform .16s ease, border-color .16s ease, background .16s ease;
-  }
-  .role:hover{transform:translateY(-2px); border-color:rgba(158,180,255,.45); background:rgba(120,150,255,.09)}
-  .role .who{display:flex; align-items:center; gap:8px; margin-bottom:6px}
-  .role .badge{
-    font-size:11px; font-family:var(--mono);
-    padding:1px 7px; border-radius:6px; color:#0b0d14;
-    background:linear-gradient(135deg,#9db4ff,#7ff0e0);
-  }
-  .role .name{font-weight:700; font-size:15px}
-  .role p{margin:0; font-size:13px; color:#a8b0c6; line-height:1.6}
-
-  /* ---------- 内容块 ---------- */
-  section.blk{margin:0 0 26px; scroll-margin-top:92px}
   h3.sec{
-    margin:30px 0 12px; padding-bottom:9px; font-size:20px; letter-spacing:.3px;
-    border-bottom:1px solid rgba(255,255,255,.08);
-    scroll-margin-top:92px;
+    margin:28px 0 10px; padding-bottom:5px;
+    font-size:22px; font-weight:400; line-height:1.35;
+    font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif;
+    border-bottom:1px solid var(--border);
+    scroll-margin-top:12px;
   }
   h3.sec .num{
-    font-family:var(--mono); font-size:13px; color:var(--acc-2);
-    margin-right:9px; opacity:.9;
+    display:inline-block; min-width:24px; color:var(--muted);
+    font-family:var(--mono); font-size:15px; margin-right:4px;
   }
   h4.sub{
-    margin:22px 0 9px; font-size:15.5px; color:#dbe2f2;
-    scroll-margin-top:92px;
+    margin:20px 0 8px; padding-bottom:3px;
+    font-size:17px; font-weight:600; line-height:1.4;
+    border-bottom:1px solid var(--border-light);
+    scroll-margin-top:12px;
   }
-  h4.sub::before{
-    content:""; display:inline-block; width:4px; height:13px; margin-right:8px;
-    border-radius:2px; vertical-align:-1px;
-    background:linear-gradient(180deg,var(--acc),var(--pink));
-  }
-  p{margin:9px 0; color:#ccd3e4}
-  ul,ol{margin:9px 0; padding-left:22px; color:#ccd3e4}
+  p{margin:8px 0}
+  ul,ol{margin:8px 0; padding-left:24px}
   li{margin:4px 0}
-  li::marker{color:#7d87a0}
-  b,strong{color:#fff; font-weight:650}
-  a.inline{color:#a8c2ff; text-decoration:none; border-bottom:1px dashed rgba(168,194,255,.4)}
-  a.inline:hover{color:#cfe0ff; border-bottom-color:#cfe0ff}
+  b,strong{font-weight:600}
+  .muted{color:var(--muted)}
 
   code{
-    font-family:var(--mono); font-size:.9em;
-    padding:1.5px 6px; border-radius:6px;
-    background:rgba(140,165,255,.12);
-    border:1px solid rgba(140,165,255,.16);
-    color:#dbe6ff; white-space:nowrap;
-  }
-  kbd{
-    font-family:var(--mono); font-size:11.5px;
-    padding:1px 6px; border-radius:5px; color:#e8ecf7;
-    background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.16);
-    border-bottom-width:2px;
+    font-family:var(--mono); font-size:12.5px;
+    background:var(--soft); border:1px solid var(--border-light);
+    border-radius:2px; padding:0 4px; color:#202122;
+    overflow-wrap:anywhere;
   }
   pre{
-    margin:11px 0; padding:13px 15px; overflow:auto;
-    background:rgba(6,8,14,.82); border:1px solid var(--brd); border-radius:11px;
-    font-family:var(--mono); font-size:12.8px; line-height:1.65; color:#c9d4ea;
+    margin:8px 0; padding:9px 12px; overflow:auto;
+    background:var(--soft); border:1px solid var(--border-light);
+    border-radius:2px; line-height:1.55;
   }
-  pre code{background:none; border:0; padding:0; white-space:pre}
+  pre code{background:none; border:0; padding:0; font-size:12.5px}
 
   /* ---------- 表格 ---------- */
-  .tbl{overflow-x:auto; margin:12px 0; border:1px solid var(--brd); border-radius:12px}
-  table{border-collapse:collapse; width:100%; font-size:13.6px; min-width:520px}
-  th,td{padding:9px 12px; text-align:left; vertical-align:top; border-bottom:1px solid rgba(255,255,255,.06)}
-  th{background:rgba(255,255,255,.045); color:#dfe5f3; font-weight:600; white-space:nowrap}
-  tr:last-child td{border-bottom:0}
-  tbody tr:hover td{background:rgba(255,255,255,.025)}
-  td code{white-space:nowrap}
-  td .muted{color:#8b93a7}
+  .tbl{overflow-x:auto; margin:10px 0}
+  table{
+    width:100%; border-collapse:collapse; font-size:13.5px; line-height:1.65;
+    background:#fff;
+  }
+  th,td{
+    border:1px solid var(--border); padding:5px 9px;
+    text-align:left; vertical-align:top;
+  }
+  th{background:var(--soft-2); font-weight:600}
+  tr:nth-child(even) td{background:#fbfcfd}
+  td span{display:inline}
 
-  /* ---------- 提示块 ---------- */
+  /* ---------- 提示框 ---------- */
   .note{
-    margin:13px 0; padding:12px 14px 12px 44px; position:relative;
-    border-radius:11px; font-size:13.8px; line-height:1.68;
-    background:rgba(120,150,255,.07);
-    border:1px solid rgba(120,150,255,.22);
-    color:#ccd6ee;
+    margin:12px 0; padding:8px 12px;
+    background:var(--soft); border:1px solid var(--border-light);
+    border-left:4px solid var(--border); border-radius:2px;
+    font-size:13.5px;
   }
-  .note::before{
-    content:"i"; position:absolute; left:14px; top:11px;
-    width:18px; height:18px; line-height:18px; text-align:center;
-    font-family:var(--mono); font-size:11.5px; font-weight:700;
-    border-radius:50%; color:#0c1020;
-    background:linear-gradient(135deg,#9db4ff,#7ff0e0);
+  .note.ok{border-left-color:#14866d; background:#f3faf7}
+  .note.warn{border-left-color:#d98200; background:#fffaf0}
+  .note.danger{border-left-color:#b32424; background:#fff5f5}
+
+  /* ---------- 角色卡片 ---------- */
+  .roles{display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:10px; margin:10px 0}
+  .role{
+    display:block; padding:9px 12px; color:var(--text);
+    border:1px solid var(--border-light); border-radius:2px; background:var(--soft);
   }
-  .note.warn{background:rgba(246,200,96,.08); border-color:rgba(246,200,96,.26); color:#f0e2c2}
-  .note.warn::before{content:"!"; background:linear-gradient(135deg,#f6c860,#ffb36b)}
-  .note.danger{background:rgba(255,125,125,.08); border-color:rgba(255,125,125,.26); color:#f3d2d2}
-  .note.danger::before{content:"×"; background:linear-gradient(135deg,#ff8f8f,#ff6b6b)}
-  .note.ok{background:rgba(104,211,145,.08); border-color:rgba(104,211,145,.26); color:#d2eddc}
-  .note.ok::before{content:"✓"; background:linear-gradient(135deg,#68d391,#4fd1c5)}
+  .role:hover{border-color:var(--link); text-decoration:none; background:#f3f8ff}
+  .role .who{display:flex; align-items:center; gap:7px; margin-bottom:3px}
+  .role .badge{
+    font-family:var(--mono); font-size:10.5px; color:var(--muted);
+    background:var(--soft-2); border:1px solid var(--border-light);
+    border-radius:2px; padding:0 4px;
+  }
+  .role .name{font-weight:600}
+  .role p{margin:0; font-size:13px; color:var(--muted)}
 
   /* ---------- 步骤 ---------- */
-  .steps{list-style:none; margin:14px 0; padding:0; counter-reset:s}
-  .steps>li{
-    position:relative; padding:2px 0 14px 38px; color:#ccd3e4;
-    counter-increment:s;
-  }
-  .steps>li::before{
-    content:counter(s);
-    position:absolute; left:0; top:0;
-    width:24px; height:24px; line-height:23px; text-align:center;
-    font-family:var(--mono); font-size:12px; font-weight:700;
-    color:#cfe0ff; border-radius:8px;
-    background:rgba(120,150,255,.14);
-    border:1px solid rgba(140,165,255,.3);
-  }
-  .steps>li::after{
-    content:""; position:absolute; left:11.5px; top:26px; bottom:2px;
-    width:1px; background:linear-gradient(180deg,rgba(140,165,255,.32),rgba(140,165,255,0));
-  }
-  .steps>li:last-child::after{display:none}
-  .steps .t{color:#fff; font-weight:600}
+  .steps li{margin:6px 0}
+  .steps .t{font-weight:600}
 
-  /* ---------- 小标签 ---------- */
-  .tags{display:flex; flex-wrap:wrap; gap:6px; margin:10px 0}
   .tag{
-    font-size:11.8px; padding:3px 9px; border-radius:7px;
-    color:#bfe6dd; background:rgba(127,240,224,.09);
-    border:1px solid rgba(127,240,224,.22);
+    display:inline-block; font-size:11.5px; color:var(--muted);
+    background:var(--soft); border:1px solid var(--border-light);
+    border-radius:2px; padding:0 5px; margin-right:4px;
   }
-  .tag.gray{color:#b9c1d6; background:rgba(255,255,255,.05); border-color:var(--brd)}
-
-  /* ---------- 页脚 ---------- */
-  footer.foot{
-    margin:34px 0 0; padding-top:16px;
-    border-top:1px solid rgba(255,255,255,.07);
-    color:#5e667c; font-size:12.4px; display:flex; flex-wrap:wrap; gap:12px; justify-content:space-between;
-  }
-  footer.foot a{color:#8fa4d6; text-decoration:none}
-  footer.foot a:hover{color:#cbd9ff}
-
-  .toTop{
-    position:fixed; right:22px; bottom:22px; z-index:15;
-    width:38px; height:38px; border-radius:11px; cursor:pointer;
-    display:grid; place-items:center;
-    font-size:15px; color:#dfe6f7;
-    background:rgba(20,24,36,.9); border:1px solid var(--brd);
-    opacity:0; pointer-events:none; transition:opacity .2s ease;
-  }
-  .toTop.show{opacity:1; pointer-events:auto}
+  .tag.gray{background:var(--soft-2)}
 
   .noresult{
-    display:none; padding:16px; border-radius:11px; font-size:13.5px;
-    color:#f0e2c2; background:rgba(246,200,96,.08); border:1px solid rgba(246,200,96,.26);
+    display:none; margin:10px 0; padding:8px 12px;
+    background:#fffaf0; border:1px dashed var(--border); color:var(--muted);
+    font-size:13px;
   }
   body.searching .noresult{display:block}
-  .blk.hit-off{display:none}
+  .searching .blk.hit-off{display:none}
 
-  @media (max-width:900px){
-    .shell{grid-template-columns:1fr; gap:14px; padding:18px 16px 80px}
-    .toc{position:static; max-height:none; display:none}
-    .hero h2{font-size:21px}
-    .topbar{padding:11px 14px}
-    .topbar h1{white-space:normal; font-size:15px; line-height:1.4}
-    .brand{flex-wrap:wrap}
-    .searchwrap input{width:100%}
-    .searchwrap{flex:1 1 100%; order:3}
-    .topnav{margin-left:0; order:2}
+  footer.foot{
+    display:flex; flex-wrap:wrap; gap:6px 18px; justify-content:space-between;
+    margin-top:34px; padding-top:12px; border-top:1px solid var(--border-light);
+    font-size:12.5px; color:var(--muted);
   }
-  @media (max-width:520px){
-    h3.sec{font-size:18px}
+  footer.foot a{color:var(--link)}
+
+  .toTop{
+    position:fixed; right:18px; bottom:18px; width:36px; height:36px;
+    display:flex; align-items:center; justify-content:center;
+    background:#fff; border:1px solid var(--border-light); border-radius:2px;
+    color:var(--muted); font-size:16px; cursor:pointer; opacity:0; pointer-events:none;
+    transition:opacity .15s;
+  }
+  .toTop.show{opacity:1; pointer-events:auto}
+  .toTop:hover{background:var(--soft); color:var(--text)}
+
+  @media (max-width:860px){
+    .shell{grid-template-columns:1fr; gap:14px; padding:10px 14px 60px}
+    .toc{position:static; max-height:none}
+    .topbar{padding:12px 14px 8px}
+    .topnav{margin-left:0}
+    .searchwrap{flex:1 1 100%}
+    .hero h2{font-size:22px}
+    h3.sec{font-size:19px}
     table{font-size:12.8px}
-    th,td{padding:8px 9px}
   }
 </style>
 </head>
@@ -334,7 +255,7 @@
   <div class="brand">
     <i class="dot" aria-hidden="true"></i>
     <h1>AI Helper In Minecraft · 使用百科</h1>
-    <span class="ver">v0.4.1</span>
+    <span class="ver">v0.4.3</span>
   </div>
   <nav class="topnav" aria-label="主导航">
     <a href="#player">玩家篇</a>
@@ -388,7 +309,7 @@
       <h2>一个 Minecraft 账号在挂机，剩下的交给配置。</h2>
       <p>这页写给三类人：<b>玩家</b>（进服就想玩）、<b>服主</b>（把机器人开起来并长期运营）、<b>管理员</b>（管权限、安全和对接）。想先看它能做什么，看 <a class="inline" href="/chat">聊天记录页</a> 或仓库 README。</p>
       <div class="meta">
-        <span class="chip">版本 <b>v0.4.1</b></span>
+        <span class="chip">版本 <b>v0.4.3</b></span>
         <span class="chip">不需要服务端插件</span>
         <span class="chip">存储 <b>SQLite</b> / <b>MySQL</b></span>
         <span class="chip">由 Python 内置 HTTP 服务提供</span>
@@ -483,6 +404,10 @@
             <tr><td><code>[Bot]向前</code> / <code>向后</code> / <code>向左</code> / <code>向右</code></td><td><span>让机器人走一步</span></td><td><span>无（直接动）</span></td></tr>
             <tr><td><code>[Bot]左前</code> / <code>右后</code>…（可加 <code>2秒</code>）</td><td><span>斜向走，可指定时长</span></td><td><span>无</span></td></tr>
             <tr><td><code>[Bot]走到 100,200</code> / <code>[Bot]停止</code></td><td><span>走到坐标 / 停下</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[Bot]开始自动钓鱼</code> / <code>[Bot]关闭自动钓鱼</code></td><td><span>让机器人自动抛竿 / 收杆钓鱼</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[Bot]坐标</code></td><td><span>汇报当前维度、坐标与朝向</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[Bot]时间</code></td><td><span>汇报游戏内时间 + 现实系统时间</span></td><td><span>公屏</span></td></tr>
+            <tr><td><code>[Bot]史莱姆区块</code></td><td><span>汇报半径 10 区块内的史莱姆区块（需服主配世界种子）</span></td><td><span>私聊</span></td></tr>
             <tr><td><code>[Bot]聊天记录</code></td><td><span>私聊发 <code>/chat</code> 网页地址</span></td><td><span>私聊</span></td></tr>
             <tr><td><code>/tpa 玩家</code>、<code>/home</code>、<code>/sethome</code>、<code>/sit</code>…</td><td><span>机器人能替你执行的常用动作</span></td><td><span>视服务器插件</span></td></tr>
           </tbody>

@@ -752,6 +752,31 @@ def _mc_html(value) -> str:
     return ''.join(out)
 
 
+_CHAT_AVATAR_DEFAULT_TEMPLATE = 'https://mc-heads.net/avatar/{player}/24'
+_CHAT_AVATARS = {'enabled': False, 'template': _CHAT_AVATAR_DEFAULT_TEMPLATE}
+
+
+def configure_chat_avatars(enabled: bool = False, template: str = '') -> None:
+    """聊天记录头像配置（v0.4.3：扩展功能 → 聊天头像）。``{player}`` 为占位符。"""
+    _CHAT_AVATARS['enabled'] = bool(enabled)
+    t = str(template or '').strip()
+    _CHAT_AVATARS['template'] = t or _CHAT_AVATAR_DEFAULT_TEMPLATE
+
+
+def chat_avatar_url(name: str) -> str:
+    """按当前配置生成玩家头像 URL；未启用或名字不合法时返回空串。"""
+    if not _CHAT_AVATARS.get('enabled'):
+        return ''
+    n = str(name or '').strip()
+    if not re.fullmatch(r'[A-Za-z0-9_]{1,16}', n):
+        return ''
+    tmpl = str(_CHAT_AVATARS.get('template') or _CHAT_AVATAR_DEFAULT_TEMPLATE)
+    try:
+        return tmpl.replace('{player}', urllib.parse.quote(n)).replace('{size}', '24')
+    except Exception:  # noqa: BLE001
+        return ''
+
+
 def _chat_msg_html(m) -> str:
     tag = str(m.get('tag') or '')
     kind = str(m.get('kind') or 'player')
@@ -765,6 +790,12 @@ def _chat_msg_html(m) -> str:
     for ch in (tag or name):
         hue = (hue * 31 + ord(ch)) & 0xFFFFFFFF
     parts = ['<div class="msg kind-%s" style="--h:%d">' % (_chat_esc(kind), hue % 360)]
+    avatar = chat_avatar_url(name if kind != 'server' else '')
+    if avatar:
+        parts.append('<img class="avatar" src="%s" alt="" loading="lazy" '
+                     'referrerpolicy="no-referrer" '
+                     'onerror="this.style.visibility=\'hidden\'">'
+                     % _chat_esc(avatar))
     parts.append('<span class="time">%s</span>' % _chat_esc(when))
     if tag:
         parts.append('<span class="tag">%s</span>' % _chat_esc(tag))
@@ -943,7 +974,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
     if msgs:
         import json as _json
         last_id = int(msgs[-1].get('id') or 0)
-        extra = ('<script>window.__CHAT_DATE__=%s;window.__CHAT_LAST__=%d;</script>'
+        extra = ('<script>window.__CHAT_DATE__=%s;window.__CHAT_LAST__=%d;window.__CHAT_AVATAR__=%s;</script>'
                  '<script>(function(){var last=%d,near=true,busy=false;'
                  'var list=document.querySelector("section.chat");'
                  'window.addEventListener("scroll",function(){'
@@ -959,6 +990,12 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
                  'function add(m){var el=document.createElement("div");el.className="msg kind-"+(m.kind||"player");'
                  'var h=0,src=String(m.tag||m.player||"");for(var i=0;i<src.length;i++){h=(h*31+src.charCodeAt(i))>>>0;}'
                  'el.style.setProperty("--h",String(h%%360));'
+                 'var av=window.__CHAT_AVATAR__;'
+                 'if(av&&av.enabled&&m.kind!=="server"&&/^[A-Za-z0-9_]{1,16}$/.test(String(m.player||""))){'
+                 'var im=document.createElement("img");im.className="avatar";im.alt="";im.loading="lazy";'
+                 'im.setAttribute("referrerpolicy","no-referrer");'
+                 'im.src=String(av.template||"").replace("{player}",encodeURIComponent(m.player)).replace("{size}","24");'
+                 'im.onerror=function(){this.style.visibility="hidden";};el.appendChild(im);}'
                  'var a=document.createElement("span");a.className="time";a.textContent=fmt(m.t);el.appendChild(a);'
                  'if(m.tag){var b=document.createElement("span");b.className="tag";b.textContent=m.tag;el.appendChild(b);}'
                  'var c=document.createElement("span");c.className="name";'
@@ -971,7 +1008,11 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
                  'var stick=near;d.messages.forEach(function(m){add(m);last=m.id;});'
                  'if(stick)window.scrollTo(0,document.body.scrollHeight);}})'
                  '.catch(function(){}).then(function(){busy=false;setTimeout(poll,3000);});}poll();})();</script>'
-                 % (_json.dumps(date), last_id, last_id))
+                 % (_json.dumps(date), last_id,
+                    _json.dumps({'enabled': bool(_CHAT_AVATARS.get('enabled')),
+                                 'template': str(_CHAT_AVATARS.get('template')
+                                                 or _CHAT_AVATAR_DEFAULT_TEMPLATE)}),
+                    last_id))
     else:
         extra = ''
     page = _render_chat_template(title, subtitle, stats, body)

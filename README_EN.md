@@ -2,7 +2,7 @@
 
 # AI Helper In Minecraft
 
-**Current version: v0.4.2** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
+**Current version: v0.4.3** (SemVer; all historical version labels were rewritten — see the mapping table in the [changelog](#changelog))
 
 A "client-less" Minecraft AI player: it never opens the game itself. A GUI drives a mineflayer engine to join a server, and a large language model powers the in-game chat behaviour.
 
@@ -34,11 +34,23 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 - Auto re-login: when a LittleSkin session becomes invalid (e.g. "Invalid access token"), it launches the login flow automatically and reconnects.
 - Auto reconnect & kick handling (**Reconnect·Kick** tab): when the connection ends by itself (drop / kick) the bot reconnects after a configurable delay, up to a configurable number of attempts (reset on a successful spawn). After being kicked and reconnecting it can send `/lobby` automatically. Clicking **Disconnect** manually never triggers a reconnect.
 - Appearance (**Appearance** tab): pick a PNG / JPG as the window background image and dim it; the text theme can be **Auto (from background brightness)** / light background with black text / dark background with white text.
+- **Extended features (v0.4.3, "扩展功能" tab)**: behaviour-style features from the reference client mods (Tweakeroo / TweakerMore / XPlus-AutoFish / MiniHUD / Litematica Printer / Chat Heads) ported to the headless bot: auto-fishing (`[Bot]开始自动钓鱼` / `[Bot]关闭自动钓鱼`), **schematic printer** (pick a `.litematic`, set load x/y/z and rotation; print / mine / fill / drain-fluid modes, 7 iteration orders, creative auto-fly or survival scaffolding with cleanup, GUI dialog asking whether to skip an erroneous block), **container area** (two corners + container type such as chest/barrel/shulker box, loops to take/restock items), **MiniHUD reports** (`[Bot]坐标` / `[Bot]史莱姆区块` / `[Bot]时间`; slime chunks match vanilla Java `Random`), **player avatars** on the chat-log site, plus Tweakeroo/TweakerMore behaviours (fast attack/use, auto tool/weapon switch, elytra fireworks, permanent sneak/sprint, auto respawn, safe AFK, auto clean/fill container, etc.). Every feature has a master switch and a "配置" settings dialog.
 - **Player guide**: players send `[trigger]help` in game (trigger configurable) and the bot **DMs** them the whole command list; the complete guide (song requests, affinity, video picks, lucky value, FAQ, server-owner config map) is readable on GitHub at **[help-player.md](https://github.com/QingCheng3962/AI-Helper-In-Minecraft/blob/main/docs/help-player.md)**, with a copy at [`docs/help-player.md`](docs/help-player.md).
 
 ## Changelog
 
-> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **Only the two latest releases are kept here** (v0.4.2 and v0.4.1); everything from v0.3.10-fixed back to v0.1.0 lives in [docs/更新日志_EN.md](docs/更新日志_EN.md) (Chinese: [docs/更新日志.md](docs/更新日志.md)). Historical labels were rewritten as `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2` (the last two are display-only, not valid SemVer; old tags and published releases stay untouched).
+> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **Only the two latest releases are kept here** (v0.4.3 and v0.4.2); everything from v0.4.1 back to v0.1.0 lives in [docs/更新日志_EN.md](docs/更新日志_EN.md) (Chinese: [docs/更新日志.md](docs/更新日志.md)). Historical labels were rewritten as `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2` (the last two are display-only, not valid SemVer; old tags and published releases stay untouched).
+
+### v0.4.3
+
+- **New "扩展功能" (Extended Features) tab in both GUIs (CustomTkinter + legacy tkinter)**: behaviour-style features from the reference Fabric mods (Tweakeroo / TweakerMore / XPlus-AutoFish / MiniHUD / Litematica Printer / Chat Heads) are ported to the headless mineflayer bot. Each feature has a master switch and a "配置" dialog; `config.json` gains a `features` section.
+- **Auto-fishing**: `[Bot]开始自动钓鱼` / `[Bot]关闭自动钓鱼`; watches bubble particles near the bobber to detect a bite, then reels in, recasts, handles timeouts and equips a fishing rod automatically.
+- **Schematic printer (Litematica Printer port)**: pick a `.litematic` in the GUI and enter load x/y/z plus rotation (0/90/180/270, rotating block facing too); Python parses the schematic into absolute coordinates. Supports **print / mine / fill / drain-fluid** modes, 7 iteration orders (bottom-up, top-down, left-right, right-left, front-back, back-front, nearest), creative auto-fly that conjures blocks, survival pathfinding plus scaffolding (built on the way and removed afterwards), and a GUI dialog (via `printerAsk`) asking whether to skip a block when an error occurs; pause/resume/stop and progress display included.
+- **Container area**: enter two corner coordinates and a container type (chest / barrel / shulker box / ender chest / hopper / all); a resident loop scans the area at a configurable interval, takes matching items into the bot's inventory and puts matching items back, optionally closing the window afterwards.
+- **MiniHUD reports**: `[Bot]坐标` (dimension + coordinates + facing), `[Bot]时间` (in-game time / day / phase + real system time), `[Bot]史莱姆区块` (DMs all slime chunks within a 10-chunk radius of the current chunk, matching vanilla Java `Random` chunk-for-chunk; world seed is set in the config). Templates for all three are editable.
+- **Chat-log avatars**: player heads are shown before messages on the `/chat` pages (default `https://mc-heads.net/avatar/{player}/24`, URL template configurable, can be disabled; announcements and invalid names get no avatar).
+- **Tweakeroo / TweakerMore behaviour ports**: fast / hold / periodic attack, fast / hold / periodic use, auto best-tool switch, auto weapon switch, broken-tool swap, hand restock, elytra swap, mid-air firework boost, pick-before-place, aim lock, permanent sneak/sprint, auto respawn, safe AFK, auto clean container, auto fill container, auto put-back items, etc. (render-only or input-only tweaks such as freecam and gamma override are not ported).
+- Tests: 259 Python tests pass (17 new v0.4.3 tests: feature registry and config round-trip, `.litematic` parsing / cross-boundary bit packing / rotation, slime chunks checked against Java output, avatar HTML, `[Bot]` commands and printer job construction).
 
 ### v0.4.2
 
@@ -47,15 +59,6 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 - **Unified artefact names**: the installer and local mod build only accept `AI-Helper-In-Minecraft-<version>-Client-<game version>.jar`; docs now state Minecraft 1.21.1 ~ 26.2 and the 26.x notes correctly mention the in-game song GUI.
 - **Safer deployment script**: SSH now enforces `known_hosts` host-key verification, and scheduled tasks no longer pass the password through `/ru` / `/rp`.
 - Tests: 242 Python tests pass (new regressions cover config round-tripping, chat pagination / dedupe, installer naming and SSH verification).
-
-### v0.4.1
-
-- **Server announcements are recognised by hit words**: the defaults are now `[权力宝石]` / `[教育部]` / `[Server]` / `[+]` / `[-]` / `joined` (editable in the chat-log tab). A hit classifies the line as `Server`; player messages are **always recorded** and no longer need a keyword.
-- **Cross-midnight messages land on the right day**: when an uploaded log jumps from 23:59 to 00:0x, the messages go to the next day, so the single-day and archive pages each show their own slice.
-- **Upload review + the `/chat/studio` admin page**: the GUI gains an "Enable upload review" switch. With it on, player uploads only enter a pending queue (`chat/pending/`); the admin opens `/chat/studio`, checks the count / dates / players / first lines, then **Approve (write to the log)** or **Reject**. With it off, uploads still go straight in.
-- **Credentials live in `.env`**: `STUDIO_USER` / `STUDIO_PASSWORD` (optionally `STUDIO_SECRET` for the session signing key); edits apply on the next request, no restart. The session is an HttpOnly signed cookie, every form carries a server-issued CSRF token, and an IP with 5 failures in 10 minutes is locked out — **all checks run in the Python backend; the front-end JS does none**, so editing the page cannot bypass them.
-- **Fabric client log parsing fixed**: only lines containing `[CHAT]` count as chat, so `Sodium:`, `Homepage: https://…` and `Created: …-atlas` are no longer misread as player messages.
-- Tests: 233 Python tests pass (7 new ones cover server hit words, custom hit words, cross-day placement, approve/reject and CSRF / unauthorised access).
 
 ## Project Layout
 
@@ -85,9 +88,14 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 │  ├─ photo_server.py     #   Local media HTTP server (/pic_http/, /pic, /chat)
 │  ├─ affinity.py         #   Affinity data
 │  ├─ bilibili.py         #   Video picks: anime / home / hot / rank / favourites
+│  ├─ features.py         #   Extended-feature registry & config (v0.4.3: auto-fish / printer / container area / MiniHUD / Tweakeroo·TweakerMore ports)
+│  ├─ litematic.py        #   .litematic parsing (NBT + BitArray packing), rotation and absolute coordinates
+│  ├─ hud.py              #   MiniHUD reports: coords / time / slime chunks (Java Random algorithm)
 │  ├─ bot_engine.py       #   Manages the mineflayer subprocess
 │  └─ qq_engine.py        #   Manages the OneBot 11 relay subprocess
-├─ bot_engine.js          # Node headless engine (3 logins + chat parsing + quiz/autoeat + book writing)
+├─ bot_engine.js          # Node headless engine (3 logins + chat parsing + quiz/autoeat + book writing + extended-feature commands)
+├─ features.js            # Extended features (Node): auto-fishing / Tweakeroo·TweakerMore behaviours / container-area loop
+├─ printer.js             # Schematic printer (Node): print/mine/fill/fluid, creative fly, survival scaffolding, error prompt
 ├─ bookwriter.js          # Document → book and quill / written book (edit_book, signing, progress, stop)
 ├─ mc-song-mod/           # Client song mod (Fabric 1.21.1–26.2, one source tree, many versions)
 │  ├─ src/main/java/...   #   Shared: config / NetEase search / player (JLayer) / volume

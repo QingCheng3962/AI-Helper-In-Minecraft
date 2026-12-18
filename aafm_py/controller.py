@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .ai_player import AiPlayer, _BRACKET_LITERAL, _compile_trigger, _split_top_level_commas
 from .affinity import AffinityStore
 from .dailydb import DailyDB
-from . import dbbackend, docbook, storage
+from . import dbbackend, docbook, hud, storage
 from .bot_engine import BotEngine, BASE_DIR, SendResult
 from .config import (AiPlayerConfig, AppConfig, BOOK_PROGRESS_FILE,
                      DEFAULT_BASE_URLS, load_auth_profile, save_json)
@@ -253,6 +253,7 @@ class Controller:
         self.chat_log = ChatLogStore(max_entries=getattr(self.config.chatlog, 'maxEntries', 50000))
         self._photo.chat_log = self.chat_log
         self._photo.chat_title = getattr(self.config.chatlog, 'pageTitle', '服务器聊天记录')
+        self._sync_chat_avatars()
         # 网页上的「上传日志」：开关与大小上限实时读配置，GUI 改完立刻生效（不用重启）
         self._photo.chat_upload_policy = lambda: (
             bool(getattr(self.config.chatlog, 'enabled', True)
@@ -303,6 +304,12 @@ class Controller:
         self._connecting = False
         self._bot_username: Optional[str] = None
         self._relogin_triggered = False
+
+        # 扩展功能（v0.4.3）：[Bot]坐标 / 时间 / 史莱姆区块 的状态回报 + 投影打印状态
+        self._bot_state_req = 0
+        self._bot_state_pending: Dict[int, Dict[str, Any]] = {}
+        self._printer_running = False
+        self._printer_last_progress: Dict[str, Any] = {}
 
         # Auto reconnect / kick handling.
         self._manual_disconnect = False
@@ -1090,6 +1097,245 @@ class Controller:
             self._engine.set_quiz(enabled)
 
     # ------------------------------------------------------------------
+    # 扩展功能（v0.4.3）
+    # ------------------------------------------------------------------
+    def apply_features(self, push: bool = True) -> None:
+        """把当前 features 配置推给正在运行的引擎，并刷新依赖功能的网页设置。"""
+        self._sync_chat_avatars()
+        if not push:
+            return
+        try:
+            if getattr(self._engine, 'running', False):
+                self._engine.send({'type': 'setFeatures',
+                                   'features': self.config.features.to_engine()})
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _sync_chat_avatars(self) -> None:
+        try:
+            from .photo_server import configure_chat_avatars
+            configure_chat_avatars(
+                self.config.features.enabled('chat_heads'),
+                str(self.config.features.param('chat_heads', 'url_template', '') or ''))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def set_feature_enabled(self, fid: str, enabled: bool, persist: bool = True) -> bool:
+        from .features import feature_by_id
+        if feature_by_id(fid) is None:
+            return False
+        self.config.features.set_enabled(fid, bool(enabled))
+        if persist:
+            self._persist_config(self.config)
+        self.apply_features()
+        return True
+
+    def set_feature_values(self, fid: str, values: Dict[str, Any],
+                           persist: bool = True) -> bool:
+        from .features import feature_by_id
+        if feature_by_id(fid) is None:
+            return False
+        self.config.features.update(fid, values or {})
+        if persist:
+            self._persist_config(self.config)
+        self.apply_features()
+        return True
+
+    def reset_feature(self, fid: str, persist: bool = True) -> bool:
+        from .features import feature_by_id
+        if feature_by_id(fid) is None:
+            return False
+        try:
+            self.config.features.values.pop(fid, None)
+        except Exception:  # noqa: BLE001
+            return False
+        if persist:
+            self._persist_config(self.config)
+        self.apply_features()
+        return True
+
+    def printer_control(self, action: str) -> bool:
+        if not self._engine.running:
+            return False
+        act = str(action or 'stop').lower()
+        if act not in ('pause', 'resume', 'stop'):
+            act = 'stop'
+        ok = self._engine.send({'type': 'printerControl', 'action': act})
+        if act == 'stop':
+            self._printer_running = False
+        return ok
+
+    def answer_printer(self, skip: bool) -> bool:
+        if not self._engine.running:
+            return False
+        return self._engine.send({'type': 'printerAnswer', 'skip': bool(skip)})
+
+    def start_printer(self, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """按「扩展功能 → 投影打印」的配置启动四模式打印（print/mine/fill/fluid）。"""
+        if not self._engine.running:
+            return {'ok': False, 'message': '机器人还没上线，无法开始投影打印。'}
+        p = dict(self.config.features.get('printer'))
+        for k, v in (params or {}).items():
+            if v is not None:
+                p[k] = v
+        mode = str(p.get('mode') or 'print').strip().lower()
+        if mode not in ('print', 'mine', 'fill', 'fluid'):
+            mode = 'print'
+        try:
+            x = int(float(p.get('x') or 0))
+            y = int(float(p.get('y') or 0))
+            z = int(float(p.get('z') or 0))
+            rotation = int(float(p.get('rotation') or 0)) % 360
+            if rotation not in (0, 90, 180, 270):
+                rotation = rotation - (rotation % 90)
+        except (TypeError, ValueError):
+            return {'ok': False, 'message': '加载坐标 / 旋转角度不是有效数字。'}
+        opts = {
+            'fillBlock': str(p.get('fillBlock') or 'stone'),
+            'iteration': str(p.get('iteration') or 'bottom_up'),
+            'creativeMode': str(p.get('creativeMode') or 'auto'),
+            'scaffold': bool(p.get('scaffold', True)),
+            'scaffoldBlock': str(p.get('scaffoldBlock') or ''),
+            'askOnError': bool(p.get('askOnError', True)),
+            'breakExtra': bool(p.get('breakExtra', True)),
+            'intervalMs': int(float(p.get('intervalMs') or 0) or 0),
+            'reach': float(p.get('reach') or 4.2),
+        }
+        job: Dict[str, Any] = {'mode': mode, 'opts': opts}
+        path = str(p.get('file') or '').strip()
+        if mode == 'print' and not path:
+            return {'ok': False, 'message': '请先选择 .litematic 投影文件。'}
+        if not path or not os.path.isfile(path):
+            if mode == 'print':
+                return {'ok': False, 'message': f'找不到投影文件：{path}'}
+            # 非 print 模式必须用投影包围盒当选区
+            return {'ok': False, 'message': '挖 / 填 / 排流体模式需要用投影文件确定选区范围，请先选择投影文件。'}
+        try:
+            from . import litematic
+            sch = litematic.load_litematic(path)
+        except Exception as exc:  # noqa: BLE001
+            return {'ok': False, 'message': f'读取投影失败：{exc}'}
+        if mode == 'print':
+            blocks = litematic.absolute_blocks(sch, (x, y, z), rotation)
+            if not blocks:
+                return {'ok': False, 'message': '投影里没有可放置的方块。'}
+            job['blocks'] = [{'x': int(b['x']), 'y': int(b['y']), 'z': int(b['z']),
+                              'name': b['name']} for b in blocks]
+            job['region'] = {
+                'min': {'x': min(b['x'] for b in job['blocks']),
+                        'y': min(b['y'] for b in job['blocks']),
+                        'z': min(b['z'] for b in job['blocks'])},
+                'max': {'x': max(b['x'] for b in job['blocks']),
+                        'y': max(b['y'] for b in job['blocks']),
+                        'z': max(b['z'] for b in job['blocks'])},
+            }
+        else:
+            size = litematic.rotate_size(tuple(sch.size), rotation)
+            sx, sy, sz = int(size[0]), int(size[1]), int(size[2])
+            job['region'] = {
+                'min': {'x': x, 'y': y, 'z': z},
+                'max': {'x': x + max(0, sx - 1), 'y': y + max(0, sy - 1),
+                        'z': z + max(0, sz - 1)},
+            }
+        self._printer_last_progress = {
+            'mode': mode, 'done': 0, 'total': len(job.get('blocks') or []),
+            'placed': 0, 'skipped': 0, 'missing': 0, 'failed': 0,
+        }
+        ok = self._engine.send({'type': 'printerStart', 'job': job})
+        if not ok:
+            return {'ok': False, 'message': '发送打印任务失败（未连接）。'}
+        self._printer_running = True
+        self._post_ui({'kind': 'log', 'level': 'info',
+                       'message': f'[投影打印] 已开始 {mode}，共 {len(job.get("blocks") or []) or "选区"} 格'})
+        return {'ok': True, 'message': '已开始投影打印。', 'mode': mode,
+                'total': len(job.get('blocks') or [])}
+
+    def _request_bot_state(self, player: str, kind: str) -> bool:
+        if not self._engine.running:
+            self.send_chat('【Bot】我还没上线，读不到位置 / 时间。')
+            return False
+        self._bot_state_req += 1
+        rid = self._bot_state_req
+        self._bot_state_pending = {rid: {'player': player, 'kind': kind}}
+        try:
+            self._engine.send({'type': 'reportState', 'reqId': rid})
+        except Exception:  # noqa: BLE001
+            return False
+        return True
+
+    def _finish_bot_state(self, req_id: int, state: Optional[Dict[str, Any]]) -> None:
+        req = self._bot_state_pending.pop(int(req_id or 0), None)
+        if not req:
+            return
+        if not state:
+            self.send_chat('【Bot】还没进入服务器，读不到当前位置。')
+            return
+        kind = req.get('kind')
+        player = req.get('player') or ''
+        feats = self.config.features
+        if kind == 'coords':
+            tmpl = str(feats.param('hud_coords', 'template', ''))
+            text = hud.format_coords(state, tmpl)
+            self.send_chat(text)
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[坐标] {player} 查询了坐标'})
+        elif kind == 'time':
+            tmpl = str(feats.param('hud_time', 'template', ''))
+            text = hud.format_time(state, tmpl)
+            self.send_chat(text)
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[时间] {player} 查询了时间'})
+        elif kind == 'slime':
+            seed_raw = str(feats.param('hud_slime', 'seed', '') or '').strip()
+            if not seed_raw:
+                self.send_chat('【史莱姆区块】还没配置世界种子：请在 GUI「扩展功能 → MiniHUD 史莱姆区块 → 配置」里填写世界种子。')
+                return
+            try:
+                seed = int(seed_raw)
+            except ValueError:
+                self.send_chat('【史莱姆区块】世界种子不是有效整数，请重新配置。')
+                return
+            radius = int(float(feats.param('hud_slime', 'radius', 10) or 10) or 10)
+            tmpl = str(feats.param('hud_slime', 'template', ''))
+            text = hud.format_slime(seed, state, radius, tmpl)
+            self._quiz_private(player, text)
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[史莱姆区块] {player} 查询了半径 {radius} 内的史莱姆区块（已私聊）'})
+
+    def _maybe_bot_features(self, player: str, content: str, raw: str = '') -> bool:
+        """[Bot]开始/关闭自动钓鱼、[Bot]坐标、[Bot]史莱姆区块、[Bot]时间。"""
+        text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
+        m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
+        if not m:
+            return False
+        body = m.group(1).strip()
+        low = body.lower()
+        if not low:
+            return False
+        if low in ('开始自动钓鱼', '开启自动钓鱼', '自动钓鱼开始', '开启钓鱼', '开始钓鱼', 'autofish on'):
+            self.set_feature_enabled('autofish', True)
+            self.send_chat('【自动钓鱼】已开启，机器人会自动抛竿 / 收杆。')
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[自动钓鱼] {player} 开启了自动钓鱼'})
+            return True
+        if low in ('关闭自动钓鱼', '停止自动钓鱼', '结束自动钓鱼', '关闭钓鱼', '停止钓鱼', 'autofish off'):
+            self.set_feature_enabled('autofish', False)
+            self.send_chat('【自动钓鱼】已关闭。')
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[自动钓鱼] {player} 关闭了自动钓鱼'})
+            return True
+        if low in ('坐标', '位置', '当前位置', '坐标汇报', 'coords', 'pos'):
+            self._request_bot_state(player, 'coords')
+            return True
+        if low in ('史莱姆区块', '史莱姆', '史莱姆区块查询', 'slime'):
+            self._request_bot_state(player, 'slime')
+            return True
+        if low in ('时间', '游戏时间', '现在时间', '时间汇报', 'time', 'now'):
+            self._request_bot_state(player, 'time')
+            return True
+        return False
+
+    # ------------------------------------------------------------------
     # QQ group-chat relay (OneBot 11 gateway)
     # ------------------------------------------------------------------
     @property
@@ -1535,6 +1781,7 @@ class Controller:
                 self._public_base_cache = ''
                 self._photo.chat_log = self.chat_log
                 self._photo.chat_title = getattr(self.config.chatlog, 'pageTitle', '服务器聊天记录')
+                self._sync_chat_avatars()
                 self._photo.start(cfg.imageHttpHost, cfg.imageHttpPort,
                                   token=cfg.webApiToken,
                                   public_base=cfg.imagePublicBase)
@@ -2890,6 +3137,12 @@ class Controller:
             '· [Bot]向前 / 向后 / 向左 / 向右',
             '· [Bot]左前 / 右前 / 左后 / 右后（可加 2秒）',
             '· [Bot]走到 100,200；[Bot]停止',
+            '',
+            '【扩展功能】',
+            '· [Bot]开始自动钓鱼 / [Bot]关闭自动钓鱼',
+            '· [Bot]坐标 —— 汇报当前维度与坐标',
+            '· [Bot]时间 —— 游戏时间 + 现实时间',
+            '· [Bot]史莱姆区块 —— 私聊汇报半径 10 区块内的史莱姆区块（需先在扩展功能配世界种子）',
             '',
             '【聊天记录 / QQ】',
             '· [Bot]聊天记录 —— 私聊发 /chat 网页',
@@ -4363,6 +4616,7 @@ class Controller:
                        'clickDelayMs': cfg.verify.clickDelayMs,
                        'startDelayMs': cfg.verify.startDelayMs,
                        'debug': cfg.verify.debug},
+            'features': cfg.features.to_engine(),
         }
 
     # ------------------------------------------------------------------
@@ -4520,6 +4774,8 @@ class Controller:
                 return
             if self._maybe_bot_movement(player, content, raw):
                 return
+            if self._maybe_bot_features(player, content, raw):
+                return
             if self._maybe_bot_command(player, content, raw):
                 return
             if self._maybe_quiz_chat(player, content, raw):
@@ -4654,6 +4910,55 @@ class Controller:
             ok = bool(ev.get('ok'))
             self._post_ui({'kind': 'log', 'level': 'sent' if ok else 'error',
                            'message': '[书与笔] ' + str(ev.get('message') or '')})
+        elif event == 'botState':
+            self._finish_bot_state(int(ev.get('reqId') or 0), ev.get('state'))
+        elif event == 'printerProgress':
+            self._printer_running = True
+            data = {
+                'kind': 'printerProgress',
+                'mode': ev.get('mode') or 'print',
+                'done': int(ev.get('done') or 0),
+                'total': int(ev.get('total') or 0),
+                'placed': int(ev.get('placed') or 0),
+                'skipped': int(ev.get('skipped') or 0),
+                'missing': int(ev.get('missing') or 0),
+                'failed': int(ev.get('failed') or 0),
+                'current': ev.get('current'),
+            }
+            self._printer_last_progress = data
+            self._post_ui(data)
+        elif event == 'printerAsk':
+            info = {
+                'kind': 'printerAsk',
+                'x': ev.get('x'), 'y': ev.get('y'), 'z': ev.get('z'),
+                'name': ev.get('name') or '',
+                'mode': ev.get('mode') or '',
+                'reason': ev.get('reason') or '',
+            }
+            self._post_ui(info)
+            self._post_ui({'kind': 'log', 'level': 'warn',
+                           'message': f'[投影打印] ({info["x"]}, {info["y"]}, {info["z"]}) '
+                                      f'{info["name"] or ""} 出错：{info["reason"]}，等待 GUI 选择是否跳过。'})
+        elif event == 'printerResult':
+            self._printer_running = False
+            ok = bool(ev.get('ok'))
+            data = {
+                'kind': 'printerResult',
+                'ok': ok,
+                'stopped': bool(ev.get('stopped')),
+                'mode': ev.get('mode') or 'print',
+                'done': int(ev.get('done') or 0),
+                'total': int(ev.get('total') or 0),
+                'placed': int(ev.get('placed') or 0),
+                'skipped': int(ev.get('skipped') or 0),
+                'missing': int(ev.get('missing') or 0),
+                'failed': int(ev.get('failed') or 0),
+                'message': str(ev.get('message') or ''),
+            }
+            self._printer_last_progress = data
+            self._post_ui(data)
+            self._post_ui({'kind': 'log', 'level': 'sent' if ok else 'warn',
+                           'message': '[投影打印] ' + data['message']})
 
     def _maybe_request_relogin(self, text: str) -> bool:
         """When a LittleSkin session appears invalid, ask the GUI to re-login once.

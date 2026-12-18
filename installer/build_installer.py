@@ -37,7 +37,7 @@ NODE_EXE = Path(r'C:\Program Files\nodejs\node.exe')
 NPM_CMD = Path(r'C:\Program Files\nodejs\npm.cmd')
 NAPCAT_DIR = ROOT / 'NapCat'
 SNOWLUMA_DIR = Path(r'D:\SnowLuma-v1.14.22-win-x64')
-MOD_VERSION = '0.4.2'
+MOD_VERSION = '0.4.3'
 CLIENT_GAME_VERSION = '1.21.1-26.2'
 MAGIC = b'AAFMINS1'
 FOOTER = 48
@@ -56,6 +56,7 @@ LIB_SKIP = {'site-packages', 'test', 'tests', 'idlelib', 'lib2to3', 'ensurepip',
 #: 根目录要带上的文件
 ROOT_FILES = [
     'main.py', 'bot_engine.js', 'qq_engine.js', 'bookwriter.js', 'quiz.js', 'autoeat.js',
+    'features.js', 'printer.js',
     '3rdparty_auth.js', 'msa_auth.js', 'utils.js', 'logger.js', 'verify.js', 'app.js',
     'package.json', 'package-lock.json', 'requirements.txt', 'README.md', 'README_EN.md',
     'LICENSE', '.env.example', 'AGENTS.md',
@@ -378,6 +379,7 @@ def verify(output: Path) -> None:
             'import aafm_py.gui, aafm_py.ai_player, aafm_py.netease, aafm_py.bilibili; '
             'import aafm_py.roster, aafm_py.dailydb, aafm_py.receipt_printer, aafm_py.websearch; '
             'import aafm_py.photo_server, aafm_py.docbook, aafm_py.llm, aafm_py.updater; '
+            'import aafm_py.features, aafm_py.hud, aafm_py.litematic; '
             'import customtkinter, httpx, PIL, qrcode, cryptography, openpyxl; '
             'print("IMPORT_OK")')
     result = subprocess.run([str(target / 'runtime/python/python.exe'), '-c', code],

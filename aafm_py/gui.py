@@ -17,6 +17,7 @@ from pathlib import Path
 import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from typing import Any, Dict
 
 from .config import (AiPlayerConfig, AppConfig, AUTH_PROFILE_FILE,
                      DEFAULT_BASE_URLS, DEFAULT_LITTLESKIN_REDIRECT_PORT,
@@ -321,6 +322,7 @@ class AiPlayerGUI:
         self._build_roster_tab()
         self._build_qq_tab()
         self._build_reconnect_tab()
+        self._build_features_tab()
         self._build_appearance_tab()
         self._build_output_tab()
         self._maybe_autotest()
@@ -1858,6 +1860,269 @@ class AiPlayerGUI:
     # ------------------------------------------------------------------
     # Tab: 界面美化
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # 扩展功能（v0.4.3）：Tweakeroo / TweakerMore / 自动钓鱼 / 投影打印 / 容器区域 /
+    # MiniHUD 汇报 / 聊天头像
+    # ------------------------------------------------------------------
+    def _build_features_tab(self) -> None:
+        from . import features as features_mod
+        host = ttk.Frame(self.notebook, padding=(8, 8))
+        self.notebook.add(host, text=' 扩展功能 ')
+        sc = ScrollFrame(host)
+        sc.pack(fill='both', expand=True)
+        self._feature_vars: Dict[str, Any] = {}
+        self._feature_dialog = None
+        self._feature_progress_label = None
+        self._feature_dialog_ctrl: Dict[str, Any] = {}
+        ttk.Label(
+            sc.inner,
+            text='每个功能前面的勾就是总开关（切换即时生效并写入 config.json）；'
+                 '点「配置」打开该功能的详细设置。投影打印 / 容器区域也可在「配置」里开始、暂停、停止。',
+            wraplength=820, justify='left').pack(anchor='w', padx=4, pady=(4, 2))
+        for group, defs in features_mod.groups():
+            frm = ttk.LabelFrame(sc.inner, text=group, padding=8)
+            frm.pack(fill='x', padx=4, pady=(8, 0))
+            for fdef in defs:
+                row = ttk.Frame(frm)
+                row.pack(fill='x', pady=3)
+                var = tk.BooleanVar(
+                    value=self.controller.config.features.enabled(fdef.id))
+                self._feature_vars[fdef.id] = var
+                ttk.Checkbutton(row, text=fdef.name, variable=var,
+                                command=lambda fid=fdef.id: self._on_feature_toggle(fid)
+                                ).pack(side='left')
+                ttk.Button(row, text='配置', width=6,
+                           command=lambda fid=fdef.id: self._open_feature_dialog(fid)
+                           ).pack(side='right', padx=(8, 0))
+                ttk.Label(row, text=fdef.desc, foreground='#8a8a8a',
+                          wraplength=560, justify='left').pack(side='left', padx=(12, 0))
+
+    def _sync_feature_vars(self) -> None:
+        vars_ = getattr(self, '_feature_vars', None)
+        if not vars_:
+            return
+        feats = self.controller.config.features
+        for fid, var in vars_.items():
+            try:
+                var.set(bool(feats.enabled(fid)))
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _gather_features_config(self, cfg) -> None:
+        vars_ = getattr(self, '_feature_vars', None)
+        if not vars_:
+            return
+        for fid, var in vars_.items():
+            raw = cfg.features.values.get(fid)
+            cur = bool(raw.get('enabled')) if isinstance(raw, dict) else False
+            want = bool(var.get())
+            if want != cur:
+                cfg.features.set_enabled(fid, want)
+
+    def _on_feature_toggle(self, fid: str) -> None:
+        var = getattr(self, '_feature_vars', {}).get(fid)
+        if var is None:
+            return
+        enabled = bool(var.get())
+        try:
+            self.controller.set_feature_enabled(fid, enabled)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror('扩展功能', f'保存失败：{exc}')
+            return
+        self._append_log(f'[扩展功能] {fid} 已' + ('开启' if enabled else '关闭'), 'info')
+
+    def _browse_feature_file(self, var) -> None:
+        path = filedialog.askopenfilename(
+            title='选择投影文件（.litematic）',
+            filetypes=[('Litematica 投影', '*.litematic'), ('所有文件', '*.*')])
+        if path:
+            var.set(path)
+
+    def _open_feature_dialog(self, fid: str) -> None:
+        from . import features as features_mod
+        fdef = features_mod.feature_by_id(fid)
+        if fdef is None:
+            return
+        old = getattr(self, '_feature_dialog', None)
+        if old is not None:
+            try:
+                old.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+            self._feature_dialog = None
+        values = self.controller.config.features.get(fid)
+        win = tk.Toplevel(self.root)
+        win.title('配置 - ' + fdef.name)
+        win.geometry('760x580')
+        self._feature_dialog = win
+        self._feature_dialog_fid = fid
+        self._feature_dialog_ctrl = {}
+        self._feature_progress_label = None
+        win.protocol('WM_DELETE_WINDOW', self._close_feature_dialog)
+
+        sc = ScrollFrame(win)
+        sc.pack(fill='both', expand=True, padx=8, pady=(8, 0))
+        ttk.Label(sc.inner, text=fdef.desc, wraplength=700, justify='left').pack(
+            anchor='w', padx=4, pady=(4, 6))
+        if fdef.chat:
+            ttk.Label(sc.inner, text='聊天命令：' + fdef.chat, wraplength=700,
+                      foreground='#4a90d9', justify='left').pack(anchor='w', padx=4, pady=(0, 8))
+        for p in fdef.params:
+            row = ttk.Frame(sc.inner)
+            row.pack(fill='x', padx=4, pady=3)
+            ttk.Label(row, text=p.label, width=28, anchor='w').pack(side='left')
+            val = values.get(p.key, p.default)
+            if p.kind == 'bool':
+                var = tk.BooleanVar(value=bool(val))
+                ttk.Checkbutton(row, variable=var).pack(side='left', padx=4)
+            elif p.kind == 'choice':
+                var = tk.StringVar(value=str(val))
+                ttk.Combobox(row, textvariable=var, values=list(p.choices or ()),
+                             state='readonly', width=22).pack(side='left', padx=4)
+            else:
+                if p.kind == 'int' and isinstance(val, float) and float(val).is_integer():
+                    text = str(int(val))
+                else:
+                    text = '' if val is None else str(val)
+                var = tk.StringVar(value=text)
+                ttk.Entry(row, textvariable=var, width=36).pack(side='left', padx=4)
+                if p.kind == 'file':
+                    ttk.Button(row, text='浏览…', width=6,
+                               command=lambda v=var: self._browse_feature_file(v)
+                               ).pack(side='left', padx=4)
+            self._feature_dialog_ctrl[p.key] = (p, var)
+            if p.hint:
+                ttk.Label(sc.inner, text=p.hint, foreground='#8a8a8a',
+                          wraplength=700, justify='left').pack(
+                    anchor='w', padx=(32, 4), pady=(0, 2))
+
+        bar = ttk.Frame(win)
+        bar.pack(fill='x', padx=8, pady=8)
+        ttk.Button(bar, text='保存', command=lambda: self._save_feature_dialog(True)
+                   ).pack(side='left', padx=2)
+        ttk.Button(bar, text='恢复默认', command=self._reset_feature_dialog
+                   ).pack(side='left', padx=2)
+        if fid == 'printer':
+            ttk.Button(bar, text='开始打印',
+                       command=self._start_printer_from_dialog).pack(side='left', padx=(18, 2))
+            ttk.Button(bar, text='暂停', width=5,
+                       command=lambda: self.controller.printer_control('pause')
+                       ).pack(side='left', padx=2)
+            ttk.Button(bar, text='继续', width=5,
+                       command=lambda: self.controller.printer_control('resume')
+                       ).pack(side='left', padx=2)
+            ttk.Button(bar, text='停止', width=5,
+                       command=lambda: self.controller.printer_control('stop')
+                       ).pack(side='left', padx=2)
+        ttk.Button(bar, text='关闭', command=self._close_feature_dialog).pack(side='right', padx=2)
+        if fid == 'printer':
+            lbl = ttk.Label(win, text='进度：空闲', foreground='#4a90d9')
+            lbl.pack(anchor='w', padx=12, pady=(0, 8))
+            self._feature_progress_label = lbl
+            last = getattr(self.controller, '_printer_last_progress', None)
+            if last:
+                self._update_printer_progress(last)
+
+    def _collect_feature_dialog(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
+        for key, (p, var) in (getattr(self, '_feature_dialog_ctrl', None) or {}).items():
+            try:
+                if p.kind == 'bool':
+                    out[key] = bool(var.get())
+                elif p.kind == 'int':
+                    out[key] = int(float(str(var.get()).strip()))
+                elif p.kind == 'float':
+                    out[key] = float(str(var.get()).strip())
+                else:
+                    out[key] = str(var.get() or '')
+            except (TypeError, ValueError, tk.TclError):
+                out[key] = p.default
+        return out
+
+    def _save_feature_dialog(self, show_msg: bool = True) -> bool:
+        fid = getattr(self, '_feature_dialog_fid', '')
+        if not fid:
+            return False
+        vals = self._collect_feature_dialog()
+        try:
+            ok = self.controller.set_feature_values(fid, vals)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror('扩展功能', f'保存失败：{exc}')
+            return False
+        if ok and show_msg:
+            self._append_log(f'[扩展功能] {fid} 配置已保存', 'info')
+        elif not ok:
+            messagebox.showwarning('扩展功能', '保存失败：未知功能。')
+        return bool(ok)
+
+    def _reset_feature_dialog(self) -> None:
+        fid = getattr(self, '_feature_dialog_fid', '')
+        if not fid:
+            return
+        try:
+            self.controller.reset_feature(fid)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror('扩展功能', f'恢复默认失败：{exc}')
+            return
+        self._open_feature_dialog(fid)
+
+    def _start_printer_from_dialog(self) -> None:
+        fid = getattr(self, '_feature_dialog_fid', '')
+        if fid != 'printer':
+            return
+        vals = self._collect_feature_dialog()
+        try:
+            self.controller.set_feature_values(fid, vals)
+        except Exception:  # noqa: BLE001
+            pass
+        res = self.controller.start_printer(vals)
+        if not res.get('ok'):
+            messagebox.showwarning('投影打印', str(res.get('message') or '无法开始打印。'))
+        else:
+            self._append_log('[投影打印] ' + str(res.get('message') or '已开始'), 'info')
+
+    def _close_feature_dialog(self) -> None:
+        old = getattr(self, '_feature_dialog', None)
+        self._feature_dialog = None
+        self._feature_progress_label = None
+        if old is not None:
+            try:
+                old.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _update_printer_progress(self, ev) -> None:
+        lbl = getattr(self, '_feature_progress_label', None)
+        if lbl is None:
+            return
+        try:
+            if ev.get('kind') == 'printerResult':
+                lbl.config(text='结果：' + str(ev.get('message') or ''))
+                return
+            cur = ev.get('current') or {}
+            pos = (f"｜当前 ({cur.get('x')},{cur.get('y')},{cur.get('z')})"
+                   if isinstance(cur, dict) and cur else '')
+            lbl.config(
+                text=f"进度：{ev.get('done', 0)}/{ev.get('total', 0)}"
+                     f"｜已处理 {ev.get('placed', 0)}｜跳过 {ev.get('skipped', 0)}"
+                     f"｜缺料 {ev.get('missing', 0)}｜失败 {ev.get('failed', 0)}{pos}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _ask_printer_error(self, ev) -> None:
+        text = (f"位置 ({ev.get('x')}, {ev.get('y')}, {ev.get('z')}) 的 "
+                f"{ev.get('name') or '方块'} 出错：\n{ev.get('reason') or ''}\n\n"
+                f"是否跳过这一个方块？\n选「否」将停止投影打印。")
+        parent = getattr(self, '_feature_dialog', None) or self.root
+        try:
+            skip = messagebox.askyesno('投影打印 - 遇到错误方块', text, parent=parent)
+        except Exception:  # noqa: BLE001
+            skip = True
+        try:
+            self.controller.answer_printer(bool(skip))
+        except Exception:  # noqa: BLE001
+            pass
+
     def _build_appearance_tab(self) -> None:
         host = ttk.Frame(self.notebook, padding=(8, 8))
         self.notebook.add(host, text=' 界面美化 ')
@@ -3005,6 +3270,7 @@ class AiPlayerGUI:
 
         self._on_auth_type_changed()
         self._refresh_auth_label()
+        self._sync_feature_vars()
 
     def _refresh_blocked_list(self) -> None:
         self.blocked_list.delete(0, 'end')
@@ -3355,6 +3621,7 @@ class AiPlayerGUI:
         misc.mcChatPrintIgnoreCommands = bool(self.var_misc_mcprint_ignore_cmd.get())
         misc.mcChatPrintDryRun = bool(self.var_misc_mcprint_dryrun.get())
         misc.mcChatPrintMaxPerMinute = self._parse_int(self.var_misc_mcprint_max.get(), 20)
+        self._gather_features_config(cfg)
         misc.validate()
 
         return self._save_configs(cfg, ai)
@@ -3505,6 +3772,10 @@ class AiPlayerGUI:
         else:
             # 兼容没有该方法的测试替身 / 旧接口：至少重新读一遍配置
             self.controller.ai_config = self.controller.ai_config.__class__.load()
+        try:
+            self.controller.apply_features()
+        except Exception:  # noqa: BLE001
+            pass
         self._append_log('设置已保存。', 'info')
         messagebox.showinfo('aafm AI 玩家', '设置已保存。')
 
@@ -3513,6 +3784,10 @@ class AiPlayerGUI:
         if not self._gather_config():
             return
         self.controller.sync_roster_runtime()
+        try:
+            self.controller.apply_features()
+        except Exception:  # noqa: BLE001
+            pass
         self.controller.connect()
         self._set_connected_state(True)
         self._refresh_auth_label()
@@ -3975,6 +4250,10 @@ class AiPlayerGUI:
         elif kind == 'reloginNeeded':
             self._append_log(f'LittleSkin 登录失效: {ev.get("message", "")}', 'error')
             self._start_relogin()
+        elif kind in ('printerProgress', 'printerResult'):
+            self._update_printer_progress(ev)
+        elif kind == 'printerAsk':
+            self._ask_printer_error(ev)
         elif kind == 'bookProgress':
             try:
                 done = int(ev.get('done', 0))

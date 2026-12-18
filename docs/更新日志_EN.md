@@ -1,8 +1,17 @@
 # Changelog (history)
 
-> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **This file keeps every release from v0.4.0 down to v0.1.0**; v0.4.2 and v0.4.1 live in the [README](../README_EN.md#changelog). The Chinese version is [更新日志.md](更新日志.md).
+> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **This file keeps every release from v0.4.1 down to v0.1.0**; v0.4.3 and v0.4.2 live in the [README](../README_EN.md#changelog). The Chinese version is [更新日志.md](更新日志.md).
 >
 > Historical display labels were rewritten: `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2`. Of these, `0.3.0.1` / `0.3.0.2` are **display-only** labels (old tags `v3.1` / `v3.2.0`) and not valid SemVer; old tags and published releases stay untouched.
+
+### v0.4.1
+
+- **Server announcements are recognised by hit words**: the defaults are now `[权力宝石]` / `[教育部]` / `[Server]` / `[+]` / `[-]` / `joined` (editable in the chat-log tab). A hit classifies the line as `Server`; player messages are **always recorded** and no longer need a keyword.
+- **Cross-midnight messages land on the right day**: when an uploaded log jumps from 23:59 to 00:0x, the messages go to the next day, so the single-day and archive pages each show their own slice.
+- **Upload review + the `/chat/studio` admin page**: the GUI gains an "Enable upload review" switch. With it on, player uploads only enter a pending queue (`chat/pending/`); the admin opens `/chat/studio`, checks the count / dates / players / first lines, then **Approve (write to the log)** or **Reject**. With it off, uploads still go straight in.
+- **Credentials live in `.env`**: `STUDIO_USER` / `STUDIO_PASSWORD` (optionally `STUDIO_SECRET` for the session signing key); edits apply on the next request, no restart. The session is an HttpOnly signed cookie, every form carries a server-issued CSRF token, and an IP with 5 failures in 10 minutes is locked out — **all checks run in the Python backend; the front-end JS does none**, so editing the page cannot bypass them.
+- **Fabric client log parsing fixed**: only lines containing `[CHAT]` count as chat, so `Sodium:`, `Homepage: https://…` and `Created: …-atlas` are no longer misread as player messages.
+- Tests: 233 Python tests pass (7 new ones cover server hit words, custom hit words, cross-day placement, approve/reject and CSRF / unauthorised access).
 
 ### v0.4.0
 

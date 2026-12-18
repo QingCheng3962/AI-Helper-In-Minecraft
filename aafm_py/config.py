@@ -14,6 +14,8 @@ import time
 from dataclasses import dataclass, field, asdict
 from typing import Any, Dict, List, Optional
 
+from .features import FeaturesConfig
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 APP_CONFIG_FILE = os.path.join(BASE_DIR, 'config.json')
@@ -1265,6 +1267,7 @@ class AppConfig:
     affinity: AffinityConfig = field(default_factory=AffinityConfig)
     storage: StorageConfig = field(default_factory=StorageConfig)
     misc: MiscConfig = field(default_factory=MiscConfig)
+    features: FeaturesConfig = field(default_factory=FeaturesConfig)
 
     def validate(self) -> None:
         try:
@@ -1295,6 +1298,7 @@ class AppConfig:
         self.affinity.validate()
         self.storage.validate()
         self.misc.validate()
+        self.features.validate()
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -1312,7 +1316,7 @@ class AppConfig:
                                     'autoeat', 'healthAlert',
                                     'verify', 'commandBlock', 'logForward', 'qq', 'roster',
                                     'reconnect', 'appearance', 'docBook', 'song', 'affinity',
-                                    'storage', 'misc'):
+                                    'storage', 'misc', 'features'):
                         sub = data.get(section)
                         if isinstance(sub, dict):
                             cur = getattr(cfg, section)

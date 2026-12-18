@@ -41,7 +41,7 @@ from .config import PromptTemplateManager
 from .controller import Controller
 
 APP_TITLE = 'aafm AI 玩家'
-VERSION = 'v0.4.2'
+VERSION = 'v0.4.3'
 
 LEVEL_COLORS = {
     'error': '#ff6b6b',
@@ -156,7 +156,7 @@ class CtkApp:
         self.tabs = ctk.CTkTabview(self.root)
         self.tabs.pack(fill='both', expand=True, padx=12, pady=(10, 12))
         for name in ('设置', 'AI 配置', '玩家配置', '点歌', '文档转书',
-                     '资料库', 'QQ 转述', '重连', '杂项', '日志', '关于'):
+                     '资料库', 'QQ 转述', '重连', '杂项', '扩展功能', '日志', '关于'):
             self.tabs.add(name)
 
         def _page(name: str):
@@ -176,6 +176,7 @@ class CtkApp:
         self._build_qq_tab(_page('QQ 转述'))
         self._build_reconnect_tab(_page('重连'))
         self._build_tools_tab(_page('杂项'))
+        self._build_features_tab(_page('扩展功能'))
         self._build_log_tab(self.tabs.tab('日志'))
         self._build_about_tab(self.tabs.tab('关于'))
 
@@ -826,6 +827,265 @@ class CtkApp:
     def _save_all(self, message: str = '设置已保存。') -> None:
         if self._gather_config():
             self._append_log(message)
+
+    # ------------------------------------------------------------------
+    # 扩展功能（v0.4.3）
+    # ------------------------------------------------------------------
+    def _build_features_tab(self, tab) -> None:
+        from . import features as features_mod
+        self._feature_vars: Dict[str, Any] = {}
+        self._feature_dialog = None
+        self._feature_progress_label = None
+        self._feature_dialog_ctrl: Dict[str, Any] = {}
+        tip = ctk.CTkLabel(
+            tab,
+            text='每个功能前面的勾就是总开关（切换即时生效并写入 config.json）；'
+                 '点「配置」打开该功能的详细设置。投影打印在「配置」里开始 / 暂停 / 继续 / 停止。',
+            anchor='w', justify='left', text_color='#90a4ae', wraplength=820)
+        tip.pack(anchor='w', padx=14, pady=(8, 4))
+        for group, defs in features_mod.groups():
+            frame = self._section(tab, group)
+            for fdef in defs:
+                row = ctk.CTkFrame(frame, fg_color='transparent')
+                row.pack(fill='x', padx=12, pady=2)
+                var = ctk.BooleanVar(value=self.controller.config.features.enabled(fdef.id))
+                self._feature_vars[fdef.id] = var
+                ctk.CTkCheckBox(row, text=fdef.name, variable=var, width=230,
+                                command=lambda fid=fdef.id: self._on_feature_toggle(fid)
+                                ).pack(side='left', padx=(0, 6))
+                ctk.CTkButton(row, text='配置', width=58, height=26,
+                              command=lambda fid=fdef.id: self._open_feature_dialog(fid)
+                              ).pack(side='right', padx=(8, 0))
+                ctk.CTkLabel(row, text=fdef.desc, anchor='w', justify='left',
+                             text_color='#90a4ae', wraplength=480).pack(side='left', padx=(6, 0))
+
+    def _sync_feature_vars(self) -> None:
+        vars_ = getattr(self, '_feature_vars', None)
+        if not vars_:
+            return
+        feats = self.controller.config.features
+        for fid, var in vars_.items():
+            try:
+                var.set(bool(feats.enabled(fid)))
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _gather_features_config(self, cfg) -> None:
+        vars_ = getattr(self, '_feature_vars', None)
+        if not vars_:
+            return
+        for fid, var in vars_.items():
+            raw = cfg.features.values.get(fid)
+            cur = bool(raw.get('enabled')) if isinstance(raw, dict) else False
+            want = bool(var.get())
+            if want != cur:
+                cfg.features.set_enabled(fid, want)
+
+    def _on_feature_toggle(self, fid: str) -> None:
+        var = getattr(self, '_feature_vars', {}).get(fid)
+        if var is None:
+            return
+        enabled = bool(var.get())
+        try:
+            self.controller.set_feature_enabled(fid, enabled)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(APP_TITLE, '保存失败：%s' % exc)
+            return
+        self._append_log('[扩展功能] %s 已%s' % (fid, '开启' if enabled else '关闭'), 'info')
+
+    def _open_feature_dialog(self, fid: str) -> None:
+        from . import features as features_mod
+        fdef = features_mod.feature_by_id(fid)
+        if fdef is None:
+            return
+        old = getattr(self, '_feature_dialog', None)
+        if old is not None:
+            try:
+                old.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+            self._feature_dialog = None
+        values = self.controller.config.features.get(fid)
+        win = ctk.CTkToplevel(self.root)
+        win.title('配置 - ' + fdef.name)
+        win.geometry('780x600')
+        self._feature_dialog = win
+        self._feature_dialog_fid = fid
+        self._feature_dialog_ctrl = {}
+        self._feature_progress_label = None
+        win.protocol('WM_DELETE_WINDOW', self._close_feature_dialog)
+
+        sc = ctk.CTkScrollableFrame(win)
+        sc.pack(fill='both', expand=True, padx=8, pady=(8, 0))
+        ctk.CTkLabel(sc, text=fdef.desc, anchor='w', justify='left', wraplength=700).pack(
+            anchor='w', padx=8, pady=(6, 4))
+        if fdef.chat:
+            ctk.CTkLabel(sc, text='聊天命令：' + fdef.chat, anchor='w', justify='left',
+                         text_color='#4fc3f7', wraplength=700).pack(
+                anchor='w', padx=8, pady=(0, 8))
+        for p in fdef.params:
+            row = ctk.CTkFrame(sc, fg_color='transparent')
+            row.pack(fill='x', padx=8, pady=3)
+            ctk.CTkLabel(row, text=p.label, width=240, anchor='w').pack(side='left')
+            val = values.get(p.key, p.default)
+            if p.kind == 'bool':
+                var = ctk.BooleanVar(value=bool(val))
+                ctk.CTkCheckBox(row, text='', variable=var, width=24).pack(side='left', padx=4)
+            elif p.kind == 'choice':
+                var = ctk.StringVar(value=str(val))
+                ctk.CTkOptionMenu(row, values=list(p.choices or ()), variable=var,
+                                  width=190).pack(side='left', padx=4)
+            else:
+                if p.kind == 'int' and isinstance(val, float) and float(val).is_integer():
+                    text = str(int(val))
+                else:
+                    text = '' if val is None else str(val)
+                var = ctk.StringVar(value=text)
+                ctk.CTkEntry(row, textvariable=var, width=360).pack(side='left', padx=4)
+                if p.kind == 'file':
+                    ctk.CTkButton(row, text='浏览…', width=64, height=28,
+                                  command=lambda v=var: self._browse_feature_file(v)
+                                  ).pack(side='left', padx=4)
+            self._feature_dialog_ctrl[p.key] = (p, var)
+            if p.hint:
+                ctk.CTkLabel(sc, text=p.hint, anchor='w', justify='left',
+                             text_color='#78909c', wraplength=700).pack(
+                    anchor='w', padx=(24, 8), pady=(0, 2))
+
+        bar = ctk.CTkFrame(win, fg_color='transparent')
+        bar.pack(fill='x', padx=8, pady=8)
+        ctk.CTkButton(bar, text='保存', width=72,
+                      command=lambda: self._save_feature_dialog(True)).pack(side='left', padx=3)
+        ctk.CTkButton(bar, text='恢复默认', width=82,
+                      command=self._reset_feature_dialog).pack(side='left', padx=3)
+        if fid == 'printer':
+            ctk.CTkButton(bar, text='开始打印', width=82,
+                          command=self._start_printer_from_dialog).pack(side='left', padx=(18, 3))
+            ctk.CTkButton(bar, text='暂停', width=56,
+                          command=lambda: self.controller.printer_control('pause')
+                          ).pack(side='left', padx=3)
+            ctk.CTkButton(bar, text='继续', width=56,
+                          command=lambda: self.controller.printer_control('resume')
+                          ).pack(side='left', padx=3)
+            ctk.CTkButton(bar, text='停止', width=56,
+                          command=lambda: self.controller.printer_control('stop')
+                          ).pack(side='left', padx=3)
+        ctk.CTkButton(bar, text='关闭', width=64,
+                      command=self._close_feature_dialog).pack(side='right', padx=3)
+        if fid == 'printer':
+            lbl = ctk.CTkLabel(win, text='进度：空闲', anchor='w', text_color='#4fc3f7')
+            lbl.pack(anchor='w', padx=14, pady=(0, 8))
+            self._feature_progress_label = lbl
+            last = getattr(self.controller, '_printer_last_progress', None)
+            if last:
+                self._update_printer_progress(last)
+
+    def _browse_feature_file(self, var) -> None:
+        path = filedialog.askopenfilename(
+            title='选择投影文件（.litematic）',
+            filetypes=[('Litematica 投影', '*.litematic'), ('所有文件', '*.*')])
+        if path:
+            var.set(path)
+
+    def _collect_feature_dialog(self) -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
+        for key, (p, var) in (getattr(self, '_feature_dialog_ctrl', None) or {}).items():
+            try:
+                if p.kind == 'bool':
+                    out[key] = bool(var.get())
+                elif p.kind == 'int':
+                    out[key] = int(float(str(var.get()).strip()))
+                elif p.kind == 'float':
+                    out[key] = float(str(var.get()).strip())
+                else:
+                    out[key] = str(var.get() or '')
+            except (TypeError, ValueError):
+                out[key] = p.default
+        return out
+
+    def _save_feature_dialog(self, show_msg: bool = True) -> bool:
+        fid = getattr(self, '_feature_dialog_fid', '')
+        if not fid:
+            return False
+        vals = self._collect_feature_dialog()
+        try:
+            ok = self.controller.set_feature_values(fid, vals)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(APP_TITLE, '保存失败：%s' % exc)
+            return False
+        if ok and show_msg:
+            self._append_log('[扩展功能] %s 配置已保存' % fid, 'info')
+        elif not ok:
+            messagebox.showwarning(APP_TITLE, '保存失败：未知功能。')
+        return bool(ok)
+
+    def _reset_feature_dialog(self) -> None:
+        fid = getattr(self, '_feature_dialog_fid', '')
+        if not fid:
+            return
+        try:
+            self.controller.reset_feature(fid)
+        except Exception as exc:  # noqa: BLE001
+            messagebox.showerror(APP_TITLE, '恢复默认失败：%s' % exc)
+            return
+        self._open_feature_dialog(fid)
+
+    def _start_printer_from_dialog(self) -> None:
+        fid = getattr(self, '_feature_dialog_fid', '')
+        if fid != 'printer':
+            return
+        vals = self._collect_feature_dialog()
+        try:
+            self.controller.set_feature_values(fid, vals)
+        except Exception:  # noqa: BLE001
+            pass
+        res = self.controller.start_printer(vals)
+        if not res.get('ok'):
+            messagebox.showwarning('投影打印', str(res.get('message') or '无法开始打印。'))
+        else:
+            self._append_log('[投影打印] ' + str(res.get('message') or '已开始'), 'info')
+
+    def _close_feature_dialog(self) -> None:
+        old = getattr(self, '_feature_dialog', None)
+        self._feature_dialog = None
+        self._feature_progress_label = None
+        if old is not None:
+            try:
+                old.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _update_printer_progress(self, ev) -> None:
+        lbl = getattr(self, '_feature_progress_label', None)
+        if lbl is None:
+            return
+        try:
+            if ev.get('kind') == 'printerResult':
+                lbl.configure(text='结果：' + str(ev.get('message') or ''))
+                return
+            cur = ev.get('current') or {}
+            pos = (f"｜当前 ({cur.get('x')},{cur.get('y')},{cur.get('z')})"
+                   if isinstance(cur, dict) and cur else '')
+            lbl.configure(
+                text=f"进度：{ev.get('done', 0)}/{ev.get('total', 0)}"
+                     f"｜已处理 {ev.get('placed', 0)}｜跳过 {ev.get('skipped', 0)}"
+                     f"｜缺料 {ev.get('missing', 0)}｜失败 {ev.get('failed', 0)}{pos}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _ask_printer_error(self, ev) -> None:
+        text = (f"位置 ({ev.get('x')}, {ev.get('y')}, {ev.get('z')}) 的 "
+                f"{ev.get('name') or '方块'} 出错：\n{ev.get('reason') or ''}\n\n"
+                f"是否跳过这一个方块？\n选「否」将停止投影打印。")
+        parent = getattr(self, '_feature_dialog', None) or self.root
+        try:
+            skip = messagebox.askyesno('投影打印 - 遇到错误方块', text, parent=parent)
+        except Exception:  # noqa: BLE001
+            skip = True
+        try:
+            self.controller.answer_printer(bool(skip))
+        except Exception:  # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------------
     # AI 配置
@@ -1892,6 +2152,7 @@ class CtkApp:
         self.var_bg_darkness.set(str(ap.backgroundDarkness if ap.backgroundDarkness is not None else 40))
         self.var_theme.set({'dark': '深色', 'light': '浅色'}.get(
             str(getattr(ap, 'textTheme', 'auto') or 'auto'), '跟随系统'))
+        self._sync_feature_vars()
 
     def _gather_extended(self) -> bool:
         cfg = self.controller.config
@@ -2115,6 +2376,7 @@ class CtkApp:
         cfg.appearance.backgroundDarkness = max(
             0, min(100, self._as_int(self.var_bg_darkness, 40)))
         cfg.appearance.textTheme = theme
+        self._gather_features_config(cfg)
 
         ai.validate()
         cfg.validate()
@@ -2135,6 +2397,10 @@ class CtkApp:
                 reload_ai()
             except Exception:  # noqa: BLE001
                 pass
+        try:
+            self.controller.apply_features()
+        except Exception:  # noqa: BLE001
+            pass
         return bool(ok)
 
     # ------------------------------------------------------------------
@@ -2146,6 +2412,10 @@ class CtkApp:
         if not self._gather_config():
             return
         self.controller.sync_roster_runtime()
+        try:
+            self.controller.apply_features()
+        except Exception:  # noqa: BLE001
+            pass
         self.controller.connect()
         self.status_label.configure(text='正在连接…', text_color='#4fc3f7')
 
@@ -2377,6 +2647,10 @@ class CtkApp:
                     text_color='#ffb74d')
             elif state == 'giveup':
                 self.status_label.configure(text='自动重连已放弃', text_color='#ff6b6b')
+        elif kind in ('printerProgress', 'printerResult'):
+            self._update_printer_progress(ev)
+        elif kind == 'printerAsk':
+            self._ask_printer_error(ev)
 
     def _refresh_song(self) -> None:
         try:
