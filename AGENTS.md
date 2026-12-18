@@ -53,7 +53,7 @@
 | 路径 | 内容 |
 | --- | --- |
 | `aafm_py/` | Python 端：`gui.py`（tkinter 多标签页）、`controller.py`（事件分发 / 点歌 / 好感度 / 命令 / 群发）、`ai_player.py`（LLM 对话）、`netease.py`（网易云）、`bilibili.py`（视频推荐抓取）、`affinity.py`（好感度存取）、`dailydb.py`（每日数据 SQLite：当天幸运值 / 签到 + 跨天备份重建）、`docbook.py` + `log_saver.py`；v0.4.3 扩展功能：`features.py`（功能注册表与配置）、`litematic.py`（.litematic 解析/旋转）、`hud.py`（坐标/时间/史莱姆区块）、`chat_heads.py`（聊天头像：按 Chat Heads 方式从皮肤站裁 8×8 脸 + 叠帽层，纯标准库 PNG 编解码）；网站页面 `home.html`（首页 `/`）、`wiki.html`（`/wiki`）、`chat_template.html`（`/chat`）——页面模板/生成代码入 Git，聊天记录、图片、配置等运行数据不入库 |
-| `bot_engine.js` / `qq_engine.js` / `features.js` / `printer.js` | Node 端：mineflayer 无头引擎 / OneBot 11 QQ 转述 / 扩展功能（自动钓鱼、Tweakeroo·TweakerMore 行为、容器区域）/ 投影打印四模式（pathfinder 寻路、容器取料） |
+| `bot_engine.js` / `qq_engine.js` / `features.js` / `printer.js` | Node 端：mineflayer 无头引擎 / OneBot 11 QQ 转述 / 扩展功能（自动钓鱼、Tweakeroo·TweakerMore 行为、容器区域）/ 投影打印四模式（pathfinder 寻路、容器取料、精确放置与状态校验、脚下自动补充） |
 | `mc-song-mod/` | 客户端点歌 Mod（Fabric **1.21.1 ~ 26.2**）：`src/main`（共用）+ `src/legacy`（1.21.x，mojmap + 重映射 Loom，含界面）+ `src/modern`（26.x，Java 25，v0.3.6 起同样有新界面） |
 | `mc-music-bridge/` | 服务端插件（可选，ZMusic v5 协议） |
 | `docs/` | 除 README / AGENTS 外的全部文档：`更新日志.md` / `更新日志_EN.md`（v0.3.10 及更早的历史更新）、`help-player.md`（玩家说明书，README 里以 GitHub 网页链接对外）、`TODO.md`（逐条改动记录）、QSP 接入说明 |

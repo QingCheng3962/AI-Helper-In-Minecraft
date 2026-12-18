@@ -682,6 +682,10 @@ class Controller:
         self._lobby_at = None
         if not self._kick_lobby_pending:
             return
+        if getattr(self, '_printer_running', False):
+            # 打印中先不发，过几秒再看
+            self._lobby_at = time.time() + 5
+            return
         self._kick_lobby_pending = False
         if self._engine.say('/lobby'):
             self._post_ui({'kind': 'log', 'level': 'sent', 'message': '» /lobby （自动）'})
@@ -716,7 +720,8 @@ class Controller:
         """While online, drop + reconnect every configured interval."""
         cfg = self.config.reconnect
         if (not cfg.enabled or not cfg.proactiveEnabled or self._manual_disconnect
-                or not self.connected or self._reconnect_at is not None or self._connecting):
+                or not self.connected or self._reconnect_at is not None or self._connecting
+                or getattr(self, '_printer_running', False)):
             return
         now = time.time()
         interval = max(1, int(cfg.proactiveIntervalSeconds or 0))
@@ -736,6 +741,10 @@ class Controller:
             return
         now = time.time()
         interval = max(1, int(cfg.autoLobbyIntervalSeconds or 0))
+        if getattr(self, '_printer_running', False):
+            # 打印期间不要 /lobby 把机器人传走，结束后再重新计时
+            self._auto_lobby_at = now + interval
+            return
         if self._auto_lobby_at is None:
             self._auto_lobby_at = now + interval
             return
@@ -1182,6 +1191,8 @@ class Controller:
         """按「扩展功能 → 投影打印」的配置启动四模式打印（print/mine/fill/fluid）。"""
         if not self._engine.running:
             return {'ok': False, 'message': '机器人还没上线，无法开始投影打印。'}
+        if getattr(self, '_printer_running', False):
+            return {'ok': False, 'message': '投影打印正在进行中，请先停止。'}
         p = dict(self.config.features.get('printer'))
         for k, v in (params or {}).items():
             if v is not None:
@@ -1204,6 +1215,9 @@ class Controller:
             'creativeMode': str(p.get('creativeMode') or 'auto'),
             'scaffold': bool(p.get('scaffold', True)),
             'scaffoldBlock': str(p.get('scaffoldBlock') or ''),
+            'footFill': bool(p.get('footFill', True)),
+            'footBlock': str(p.get('footBlock') or ''),
+            'footCoord': str(p.get('footCoord') or ''),
             'fetchFromContainers': bool(p.get('fetchFromContainers', True)),
             'askOnError': bool(p.get('askOnError', True)),
             'breakExtra': bool(p.get('breakExtra', True)),
@@ -1231,8 +1245,14 @@ class Controller:
             blocks = litematic.absolute_blocks(sch, (x, y, z), rotation)
             if not blocks:
                 return {'ok': False, 'message': '投影里没有可放置的方块。'}
-            job['blocks'] = [{'x': int(b['x']), 'y': int(b['y']), 'z': int(b['z']),
-                              'name': b['name']} for b in blocks]
+            job['blocks'] = []
+            for b in blocks:
+                item = {'x': int(b['x']), 'y': int(b['y']), 'z': int(b['z']),
+                        'name': b['name']}
+                props = b.get('properties')
+                if isinstance(props, dict) and props:
+                    item['properties'] = props
+                job['blocks'].append(item)
             job['region'] = {
                 'min': {'x': min(b['x'] for b in job['blocks']),
                         'y': min(b['y'] for b in job['blocks']),
@@ -1257,8 +1277,14 @@ class Controller:
         if not ok:
             return {'ok': False, 'message': '发送打印任务失败（未连接）。'}
         self._printer_running = True
+        rng = job.get('region') or {}
+        rng_txt = ''
+        if isinstance(rng.get('min'), dict) and isinstance(rng.get('max'), dict):
+            rng_txt = (f'（范围 X {rng["min"]["x"]}..{rng["max"]["x"]}，'
+                       f'Y {rng["min"]["y"]}..{rng["max"]["y"]}，'
+                       f'Z {rng["min"]["z"]}..{rng["max"]["z"]}）')
         self._post_ui({'kind': 'log', 'level': 'info',
-                       'message': f'[投影打印] 已开始 {mode}，共 {len(job.get("blocks") or []) or "选区"} 格'})
+                       'message': f'[投影打印] 已开始 {mode}，共 {len(job.get("blocks") or []) or "选区"} 格{rng_txt}'})
         return {'ok': True, 'message': '已开始投影打印。', 'mode': mode,
                 'total': len(job.get('blocks') or [])}
 

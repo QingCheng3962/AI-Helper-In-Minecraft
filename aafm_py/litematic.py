@@ -470,6 +470,13 @@ def rotate_size(size: Tuple[int, int, int], degrees: int) -> Tuple[int, int, int
     return (sx, sy, sz)
 
 
+# 机器人打印时关心的 block state（朝向、上下半、轴向等）
+_ORIENTATION_PROPS = frozenset((
+    'facing', 'half', 'type', 'axis', 'hinge', 'part', 'face', 'open',
+    'rotation', 'attachment', 'hanging',
+))
+
+
 def absolute_blocks(schematic: Schematic, origin: Sequence[float] = (0, 0, 0),
                     rotation: int = 0) -> List[Dict[str, Any]]:
     """把投影按加载坐标 ``origin=(x,y,z)`` 与旋转角换算成绝对坐标方块清单。"""
@@ -480,11 +487,19 @@ def absolute_blocks(schematic: Schematic, origin: Sequence[float] = (0, 0, 0),
     rotated = rotate_blocks(schematic.blocks, rotation)
     out: List[Dict[str, Any]] = []
     for b in rotated:
-        out.append({
+        item: Dict[str, Any] = {
             'x': ox + int(b['x']),
             'y': oy + int(b['y']),
             'z': oz + int(b['z']),
             'name': str(b.get('name') or ''),
-        })
+        }
+        # 朝向 / 半砖 / 轴向等 block state 一并带上，机器人放置时按状态选参照面
+        raw_props = b.get('properties')
+        if isinstance(raw_props, dict):
+            clean = {str(k): str(v) for k, v in raw_props.items()
+                     if str(k) in _ORIENTATION_PROPS and v is not None and str(v) != ''}
+            if clean:
+                item['properties'] = clean
+        out.append(item)
     out.sort(key=lambda b: (b['y'], b['z'], b['x']))
     return out

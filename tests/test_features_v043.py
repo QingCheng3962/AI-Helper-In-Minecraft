@@ -105,7 +105,7 @@ class FeaturesRegistryTests(unittest.TestCase):
         keys = {p.key for p in printer.params}
         for k in ('file', 'x', 'y', 'z', 'rotation', 'mode', 'fillBlock',
                   'iteration', 'creativeMode', 'scaffold', 'fetchFromContainers',
-                  'askOnError'):
+                  'askOnError', 'footFill', 'footBlock', 'footCoord'):
             self.assertIn(k, keys)
         area = feature_by_id('container_area')
         keys = {p.key for p in area.params}
@@ -193,12 +193,16 @@ class LitematicTests(unittest.TestCase):
         self.assertTrue(any(b['properties'].get('facing') == 'east'
                             for b in rot if b['name'] == 'oak_stairs'))
         self.assertEqual(litematic.rotate_size(size, 90), (2, 2, 8))
-        # 绝对坐标：原点平移
+        # 绝对坐标：原点平移，且保留方块状态（朝向/上下半/轴向）
         absb = litematic.absolute_blocks(sch, (100, 64, -20), 0)
         self.assertEqual(len(absb), 32)
         xs = {b['x'] for b in absb}
         self.assertEqual(min(xs), 100)
         self.assertEqual(max(xs), 107)
+        stairs = [b for b in absb if b['name'] == 'oak_stairs']
+        self.assertTrue(stairs)
+        self.assertEqual(stairs[0]['properties'].get('facing'), 'north')
+        self.assertEqual(stairs[0]['properties'].get('half'), 'bottom')
 
     def test_invalid_file_raises(self):
         with self.assertRaises(Exception):
@@ -400,7 +404,8 @@ class BotFeatureCommandTests(unittest.TestCase):
                 'min': {'x': 1, 'y': 60, 'z': -2},
                 'max': {'x': 10, 'y': 70, 'z': 5},
                 'type': 'barrel'})
-            # 关掉开关后不再传容器区域
+            # 关掉开关后不再传容器区域（先模拟上一轮打印结束）
+            c._printer_running = False
             res = c.start_printer({'mode': 'print', 'file': path,
                                    'fetchFromContainers': False})
             self.assertTrue(res['ok'], res)
@@ -427,6 +432,40 @@ class BotFeatureCommandTests(unittest.TestCase):
                               'failed': 0, 'current': {'x': 1, 'y': 2, 'z': 3}})
         self.assertTrue(c._printer_running)
         self.assertEqual(c._printer_last_progress['done'], 3)
+
+    def test_start_printer_foot_opts_and_properties(self):
+        c = self._controller()
+        palette = [_pal_entry('minecraft:air'),
+                   _pal_entry('minecraft:oak_stairs',
+                              {'facing': 'north', 'half': 'bottom'})]
+        raw = _make_litematic((2, 1, 1), palette, lambda x, y, z: 1)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'foot.litematic')
+            with open(path, 'wb') as fh:
+                fh.write(raw)
+            res = c.start_printer({'mode': 'print', 'file': path,
+                                   'footFill': True, 'footCoord': '4,65,4',
+                                   'footBlock': 'dirt'})
+            self.assertTrue(res['ok'], res)
+            job = c._engine.send.call_args.args[0]['job']
+            self.assertIs(job['opts']['footFill'], True)
+            self.assertEqual(job['opts']['footCoord'], '4,65,4')
+            self.assertEqual(job['opts']['footBlock'], 'dirt')
+            self.assertTrue(all(b.get('properties', {}).get('facing') == 'north'
+                                for b in job['blocks']))
+            # 打印进行中：禁止重复启动
+            res2 = c.start_printer({'mode': 'print', 'file': path})
+            self.assertFalse(res2['ok'])
+            self.assertIn('正在进行中', res2['message'])
+            # 打印进行中：定时 /lobby 不发（避免把机器人传走）
+            c._connected = True
+            c._manual_disconnect = False
+            c.config.reconnect.autoLobbyEnabled = True
+            c.config.reconnect.autoLobbyIntervalSeconds = 1
+            c._auto_lobby_at = 0
+            c._engine.say.reset_mock()
+            c._maybe_auto_lobby()
+            self.assertFalse(c._engine.say.called)
 
 
 if __name__ == '__main__':
