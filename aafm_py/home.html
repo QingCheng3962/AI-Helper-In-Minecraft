@@ -106,18 +106,6 @@
   .entry p{margin:0; font-size:13.5px; color:var(--muted); flex:1 1 auto}
   .entry .go{font-size:13px; color:var(--link); margin-top:4px}
 
-  .note{
-    margin:16px 0; padding:8px 12px;
-    background:var(--soft); border:1px solid var(--border-light);
-    border-left:4px solid var(--border); border-radius:2px;
-    font-size:13.5px;
-  }
-  .note code{
-    font-family:var(--mono); font-size:12.5px;
-    background:#fff; border:1px solid var(--border-light);
-    border-radius:2px; padding:0 4px;
-  }
-
   footer.foot{
     display:flex; flex-wrap:wrap; gap:6px 18px; justify-content:space-between;
     margin-top:34px; padding-top:12px; border-top:1px solid var(--border-light);
@@ -180,10 +168,6 @@
       <p>机器人在 QQ 群里收到并转存到本机的图片墙，按序号排列，点开可查看原图。</p>
       <span class="go">查看群图片 →</span>
     </a>
-  </div>
-
-  <div class="note">
-    站点说明：聊天记录、群图片和配置都只保存在运行机器人的这台机器上（<code>chat/</code>、<code>pic_http/</code>、<code>config.json</code> 等），不会随源码提交到 GitHub；仓库里只有页面模板与生成代码。
   </div>
 
   <footer class="foot">
