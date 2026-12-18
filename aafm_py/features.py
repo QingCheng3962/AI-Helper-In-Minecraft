@@ -89,7 +89,9 @@ FEATURES: Tuple[FeatureDef, ...] = (
         desc='在「配置」里选择 .litematic 投影文件、填写加载坐标与旋转，按工作模式用 '
              'mineflayer 自动处理：打印（按投影放置/挖掉错误方块）、挖掘（挖掉选区方块）、'
              '填充（用指定方块填满选区）、排流体（清除选区内的水/岩浆）。'
-             '创造模式会自动飞过去直接放；生存模式够不到时会搭方块过去、结束后拆除。只能 GUI 控制。',
+             '创造模式会自动飞过去直接放；生存模式用 mineflayer-pathfinder 寻路走到目标旁，'
+             '背包缺材料时会自己去「容器区域」配置的容器里取，够不到会搭方块过去、结束后拆除。'
+             '只能 GUI 控制。',
         params=(
             _p('file', '投影文件(.litematic)', 'file', '', hint='在弹窗里点「选择文件…」'),
             _p('x', '加载坐标 X', 'float', 0.0),
@@ -111,6 +113,9 @@ FEATURES: Tuple[FeatureDef, ...] = (
                hint='auto=按机器人当前游戏模式自动判断｜creative=强制按创造处理｜survival=强制按生存处理'),
             _p('scaffold', '生存模式搭方块过去并拆除', 'bool', True),
             _p('scaffoldBlock', '搭路方块名（留空=自动挑背包方块）', 'str', ''),
+            _p('fetchFromContainers', '背包缺材料时去「容器区域」的容器里取', 'bool', True,
+               hint='复用「容器区域」功能里填的起止坐标与容器类型：走到容器旁打开，'
+                    '取出所需方块再回来继续放；容器里也没有时弹窗询问是否跳过'),
             _p('askOnError', '遇到错误方块时在 GUI 弹窗询问是否跳过', 'bool', True),
             _p('breakExtra', '打印时自动挖掉多余方块', 'bool', True),
             _p('intervalMs', '每块间隔(毫秒)', 'int', 120, minimum=0, maximum=5000),

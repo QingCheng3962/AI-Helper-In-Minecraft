@@ -1204,11 +1204,15 @@ class Controller:
             'creativeMode': str(p.get('creativeMode') or 'auto'),
             'scaffold': bool(p.get('scaffold', True)),
             'scaffoldBlock': str(p.get('scaffoldBlock') or ''),
+            'fetchFromContainers': bool(p.get('fetchFromContainers', True)),
             'askOnError': bool(p.get('askOnError', True)),
             'breakExtra': bool(p.get('breakExtra', True)),
             'intervalMs': int(float(p.get('intervalMs') or 0) or 0),
             'reach': float(p.get('reach') or 4.2),
         }
+        if opts['fetchFromContainers']:
+            # 打印时背包缺材料 → 复用「容器区域」的起止坐标与容器类型去容器里取
+            opts['containers'] = self._printer_containers()
         job: Dict[str, Any] = {'mode': mode, 'opts': opts}
         path = str(p.get('file') or '').strip()
         if mode == 'print' and not path:
@@ -1257,6 +1261,24 @@ class Controller:
                        'message': f'[投影打印] 已开始 {mode}，共 {len(job.get("blocks") or []) or "选区"} 格'})
         return {'ok': True, 'message': '已开始投影打印。', 'mode': mode,
                 'total': len(job.get('blocks') or [])}
+
+    def _printer_containers(self) -> Optional[Dict[str, Any]]:
+        """投影打印取材料用的容器区域：复用「容器区域」功能的起止坐标与容器类型。"""
+        try:
+            ca = dict(self.config.features.get('container_area') or {})
+        except Exception:  # noqa: BLE001
+            return None
+        try:
+            xs = [int(float(ca.get('x1') or 0)), int(float(ca.get('x2') or 0))]
+            ys = [int(float(ca.get('y1') or 0)), int(float(ca.get('y2') or 0))]
+            zs = [int(float(ca.get('z1') or 0)), int(float(ca.get('z2') or 0))]
+        except (TypeError, ValueError):
+            return None
+        return {
+            'min': {'x': min(xs), 'y': min(ys), 'z': min(zs)},
+            'max': {'x': max(xs), 'y': max(ys), 'z': max(zs)},
+            'type': str(ca.get('containerType') or 'chest'),
+        }
 
     def _request_bot_state(self, player: str, kind: str, private: bool = False) -> bool:
         if not self._engine.running:

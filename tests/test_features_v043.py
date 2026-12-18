@@ -104,7 +104,8 @@ class FeaturesRegistryTests(unittest.TestCase):
         printer = feature_by_id('printer')
         keys = {p.key for p in printer.params}
         for k in ('file', 'x', 'y', 'z', 'rotation', 'mode', 'fillBlock',
-                  'iteration', 'creativeMode', 'scaffold', 'askOnError'):
+                  'iteration', 'creativeMode', 'scaffold', 'fetchFromContainers',
+                  'askOnError'):
             self.assertIn(k, keys)
         area = feature_by_id('container_area')
         keys = {p.key for p in area.params}
@@ -377,6 +378,9 @@ class BotFeatureCommandTests(unittest.TestCase):
             path = os.path.join(folder, 'demo.litematic')
             with open(path, 'wb') as fh:
                 fh.write(raw)
+            c.config.features.update('container_area', {
+                'x1': 10, 'y1': 70, 'z1': 5, 'x2': 1, 'y2': 60, 'z2': -2,
+                'containerType': 'barrel'})
             res = c.start_printer({'mode': 'print', 'file': path,
                                    'x': 10, 'y': 64, 'z': -5, 'rotation': 90,
                                    'iteration': 'right_left', 'askOnError': True})
@@ -390,6 +394,19 @@ class BotFeatureCommandTests(unittest.TestCase):
             self.assertEqual(len(xs), 2)
             self.assertEqual(job['opts']['iteration'], 'right_left')
             self.assertIs(job['opts']['askOnError'], True)
+            # 缺材料时去容器取：复用「容器区域」起止坐标（自动排大小序）与容器类型
+            self.assertIs(job['opts']['fetchFromContainers'], True)
+            self.assertEqual(job['opts']['containers'], {
+                'min': {'x': 1, 'y': 60, 'z': -2},
+                'max': {'x': 10, 'y': 70, 'z': 5},
+                'type': 'barrel'})
+            # 关掉开关后不再传容器区域
+            res = c.start_printer({'mode': 'print', 'file': path,
+                                   'fetchFromContainers': False})
+            self.assertTrue(res['ok'], res)
+            job2 = c._engine.send.call_args.args[0]['job']
+            self.assertIs(job2['opts']['fetchFromContainers'], False)
+            self.assertNotIn('containers', job2['opts'])
 
     def test_printer_events_post_ui(self):
         c = self._controller()

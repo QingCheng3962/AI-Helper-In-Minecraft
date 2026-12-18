@@ -539,6 +539,7 @@ class FeatureManager {
     const bot = this.bot;
     if (!window || window === bot.inventory) return;
     if (Number(window.id) === 0 || window.id === undefined) return;
+    if (this.printerActive) return; // 投影打印取材料时自己管容器，别抢着清空/填充
     const invStart = Number(window.inventoryStart);
     if (!(invStart > 0)) return;
     if (!(this.enabled('auto_clean_container') || this.enabled('auto_put_back_item')
