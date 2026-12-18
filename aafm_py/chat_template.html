@@ -5,174 +5,161 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>
+  /* 素雅 Wiki 风格：与 /wiki 使用百科、首页 / 保持同一套配色 */
   :root{
-    --bg:#05060b;
-    --panel:rgba(14,16,24,.55);
-    --panel-brd:rgba(255,255,255,.09);
-    --txt:#e6e9f0;
-    --dim:#8b93a7;
+    --page:#ffffff;
+    --text:#202122;
+    --muted:#54595d;
+    --link:#3366cc;
+    --link-visited:#795cb2;
+    --border:#a2a9b1;
+    --border-light:#c8ccd1;
+    --soft:#f8f9fa;
+    --soft-2:#eaecf0;
+    --mono:Consolas,"Cascadia Mono","Courier New",monospace;
   }
   *{box-sizing:border-box}
   html,body{margin:0;padding:0}
   body{
-    min-height:100vh;
-    background:var(--bg);
-    color:var(--txt);
-    font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,"Noto Sans SC",sans-serif;
-    -webkit-font-smoothing:antialiased;
+    background:var(--page);
+    color:var(--text);
+    font-family:"Segoe UI","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;
+    font-size:14.5px;
+    line-height:1.75;
     overflow-x:hidden;
   }
+  a{color:var(--link); text-decoration:none}
+  a:hover{text-decoration:underline}
+  a:visited{color:var(--link-visited)}
 
-  /* ---------- liquid dark background (transform-only, no blur/filter) ---------- */
-  .bg{
-    position:fixed; inset:0; z-index:-1; overflow:hidden;
-    pointer-events:none; contain:strict;
-    background:
-      radial-gradient(60vmax 60vmax at 18% 12%, rgba(70,40,150,.42), rgba(70,40,150,0) 62%),
-      radial-gradient(56vmax 56vmax at 86% 22%, rgba(10,110,125,.34), rgba(10,110,125,0) 62%),
-      radial-gradient(64vmax 64vmax at 62% 96%, rgba(120,25,90,.36), rgba(120,25,90,0) 64%),
-      #05060b;
+  /* ---------- 顶栏 ---------- */
+  .topbar{
+    display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+    max-width:1000px; margin:0 auto; padding:14px 20px 10px;
+    border-bottom:1px solid var(--border-light);
   }
-  .bg i{
-    position:absolute; display:block; border-radius:50%;
-    opacity:.5; will-change:transform;
-    transform:translate3d(0,0,0);
-    animation:drift 26s ease-in-out infinite;
+  .topbar .brand{display:flex; align-items:baseline; gap:10px; min-width:0}
+  .topbar h1{
+    margin:0; font-size:21px; font-weight:600; letter-spacing:0;
+    font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif;
+    color:var(--text);
   }
-  .g1{width:42vmax;height:42vmax;left:2%;top:-6%;
-      background:radial-gradient(circle at 42% 42%, rgba(96,60,220,.85), rgba(96,60,220,0) 68%);}
-  .g2{width:46vmax;height:46vmax;right:-6%;top:6%;
-      background:radial-gradient(circle at 55% 45%, rgba(20,150,170,.72), rgba(20,150,170,0) 68%);
-      animation-delay:-9s;}
-  .g3{width:40vmax;height:40vmax;left:32%;bottom:-10%;
-      background:radial-gradient(circle at 50% 50%, rgba(180,40,120,.62), rgba(180,40,120,0) 68%);
-      animation-delay:-17s;}
+  .topnav{display:flex; gap:16px; flex-wrap:wrap; margin-left:auto; font-size:13.5px}
+  .topnav a{padding:2px 0}
+  .topnav a.on{color:var(--text); font-weight:600; border-bottom:2px solid var(--border)}
 
-  @keyframes drift{
-    0%  {transform:translate3d(0,0,0) scale(1)}
-    25% {transform:translate3d(6vmax,-4vmax,0) scale(1.12)}
-    50% {transform:translate3d(-4vmax,5vmax,0) scale(.94)}
-    75% {transform:translate3d(5vmax,6vmax,0) scale(1.08)}
-    100%{transform:translate3d(0,0,0) scale(1)}
-  }
-
-  /* static flowing sheen + vignette (no animation, no blend) */
-  .sheen{
-    position:fixed; inset:0; z-index:-1; pointer-events:none; opacity:.35;
-    background:repeating-linear-gradient(115deg,
-      rgba(255,255,255,0) 0px, rgba(255,255,255,0) 40px,
-      rgba(160,190,255,.05) 41px, rgba(255,255,255,0) 43px);
-    contain:strict;
-  }
-  .vignette{
-    position:fixed; inset:0; z-index:-1; pointer-events:none;
-    background:radial-gradient(ellipse at 50% 0%,rgba(0,0,0,0) 34%,rgba(0,0,0,.7) 100%);
-  }
-
-  /* ---------- layout ---------- */
-  main{max-width:1000px;margin:0 auto;padding:40px 20px 80px}
-  header{
-    position:sticky; top:0; z-index:5;
-    margin:-40px -20px 22px; padding:26px 24px 20px;
-    background:#070910;
-    border-bottom:1px solid rgba(255,255,255,.08);
-    box-shadow:0 12px 24px -18px rgba(0,0,0,.9);
-  }
-  h1{
-    margin:0 0 6px; font-size:26px; letter-spacing:.5px;
-    background:linear-gradient(90deg,#9db4ff,#c9a6ff 45%,#7ff0e0);
-    -webkit-background-clip:text; background-clip:text; color:transparent;
-    display:inline-block;
-  }
-  .subtitle{margin:0;color:var(--dim);font-size:13px}
-  .stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  /* ---------- 页面标题 ---------- */
+  main{max-width:1000px;margin:0 auto;padding:16px 20px 64px;min-width:0}
+  header.page{padding:6px 0 12px;margin:0 0 10px;border-bottom:1px solid var(--border)}
+  header.page h1{margin:0 0 6px;font-size:25px;font-weight:400;line-height:1.35;
+    font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif}
+  .subtitle{margin:0;color:var(--muted);font-size:13px}
+  .stats{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
   .stat{
-    font-size:12px;color:#cfd6e6;
-    padding:5px 11px;border-radius:999px;
-    background:rgba(255,255,255,.05);
-    border:1px solid var(--panel-brd);
+    font-size:12px;color:var(--muted);
+    padding:1px 7px;
+    background:var(--soft);
+    border:1px solid var(--border-light);
+    border-radius:2px;
   }
-  .stat b{color:#fff;font-weight:600}
+  .stat b{color:var(--text);font-weight:600}
 
+  /* ---------- 聊天记录列表 ---------- */
   .chat{
     display:flex; flex-direction:column;
-    border-radius:16px;
-    background:linear-gradient(180deg,rgba(12,14,22,.62),rgba(12,14,22,.5));
-    border:1px solid var(--panel-brd);
-    box-shadow:0 20px 60px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.05);
-    padding:10px;
+    background:var(--page);
+    border:1px solid var(--border-light);
+    border-radius:2px;
+    padding:4px 0;
   }
 
   .msg{
     --h:210;
     display:flex; align-items:baseline; gap:9px;
-    padding:6px 12px;
-    border-radius:8px;
-    line-height:1.62;
-    font-size:14.5px;
+    padding:4px 12px;
+    line-height:1.65;
+    font-size:14px;
     overflow-wrap:anywhere;
+    border-bottom:1px solid #f0f2f4;
   }
-  .msg:nth-child(even){background:rgba(255,255,255,.02)}
-  .msg:hover{background:hsl(var(--h) 85% 65% / .09)}
+  .msg:last-child{border-bottom:0}
+  .msg:nth-child(even){background:#fbfcfd}
+  .msg:hover{background:#f3f8ff}
 
   .time{
-    font-family:"Cascadia Mono",Consolas,"Courier New",monospace;
-    font-size:11.5px; color:#6f7893; white-space:nowrap; flex:0 0 auto;
+    font-family:var(--mono);
+    font-size:11.5px; color:var(--muted); white-space:nowrap; flex:0 0 auto;
   }
   .name{
     font-weight:700; flex:0 0 auto; max-width:38%;
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-    color:hsl(var(--h) 88% 72%);
+    color:hsl(var(--h) 55% 36%);
   }
-  .name::after{content:":"; color:#7f879b; font-weight:400}
-  .msg.kind-server .name{color:#7ee787}
+  .name::after{content:":"; color:var(--muted); font-weight:400}
+  .msg.kind-server .name{color:#14866d}
   .avatar{
-    width:18px; height:18px; border-radius:4px; flex:0 0 auto;
+    width:18px; height:18px; border-radius:2px; flex:0 0 auto;
     align-self:center; object-fit:cover; image-rendering:pixelated;
-    background:rgba(255,255,255,.06);
+    background:var(--soft-2);
+    border:1px solid var(--border-light);
   }
   .tag{
     display:inline-block; flex:0 0 auto;
     font-size:11px; line-height:1;
     padding:3px 7px; margin-right:2px;
-    border-radius:6px;
-    color:hsl(var(--h) 55% 80%);
-    background:hsl(var(--h) 60% 60% / .13);
-    border:1px solid hsl(var(--h) 60% 65% / .3);
+    border-radius:2px;
+    color:hsl(var(--h) 45% 32%);
+    background:hsl(var(--h) 60% 50% / .10);
+    border:1px solid hsl(var(--h) 50% 50% / .28);
     vertical-align:1px;
   }
-  .text{color:#dde3ef; min-width:0; white-space:pre-wrap}
+  .text{color:var(--text); min-width:0; white-space:pre-wrap}
   .sep{display:none}
 
-  .empty{padding:40px;text-align:center;color:var(--dim)}
+  .empty{padding:40px;text-align:center;color:var(--muted)}
 
-  footer{text-align:center;color:#5b6379;font-size:12px;margin-top:26px}
-  @media (max-width:640px){
-    h1{font-size:21px}
-    .msg{font-size:13.5px;padding:6px 10px}
-    .avatar{width:16px;height:16px}
-    .time{font-size:10.5px;margin-right:6px}
+  footer.foot{
+    display:flex; flex-wrap:wrap; gap:6px 18px; justify-content:space-between;
+    margin-top:26px; padding-top:12px; border-top:1px solid var(--border-light);
+    font-size:12.5px; color:var(--muted);
   }
-  @media (prefers-reduced-motion:reduce){
-    .bg i{animation:none}
+  footer.foot a{color:var(--link)}
+
+  @media (max-width:640px){
+    main{padding:12px 14px 54px}
+    .topbar{padding:12px 14px 8px}
+    .topnav{margin-left:0}
+    header.page h1{font-size:21px}
+    .msg{font-size:13.5px;padding:5px 10px;gap:6px}
+    .avatar{width:16px;height:16px}
+    .time{font-size:10.5px;margin-right:4px}
   }
 </style>
 </head>
 <body>
-  <div class="bg" aria-hidden="true">
-    <i class="g1"></i><i class="g2"></i><i class="g3"></i>
+  <div class="topbar">
+    <div class="brand">
+      <h1>AI Helper In Minecraft</h1>
+    </div>
+    <nav class="topnav" aria-label="主导航">
+      <a href="/">首页</a>
+      <a href="/wiki">使用百科</a>
+      <a class="on" href="/chat">聊天记录</a>
+      <a href="/pic">QQ 群图片</a>
+    </nav>
   </div>
-  <div class="sheen" aria-hidden="true"></div>
-  <div class="vignette" aria-hidden="true"></div>
 
   <main>
-    <header>
+    <header class="page">
       <h1>__TITLE__</h1>
       <p class="subtitle">__SUBTITLE__</p>
       <div class="stats">__STATS__</div>
     </header>
     <section class="chat">__MESSAGES__</section>
-    <footer>由日志自动生成 · 仅供查看 · <a href="/wiki" style="color:#8fa4d6;text-decoration:none">使用说明</a></footer>
+    <footer class="foot">
+      <span>由日志自动生成 · 仅供查看 · 数据保存在运行机器人的本机</span>
+      <span><a href="/">首页</a> · <a href="/wiki">使用百科</a> · <a href="/pic">QQ 群图片</a></span>
+    </footer>
   </main>
 </body>
 </html>

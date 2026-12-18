@@ -1,42 +1,50 @@
+/* 素雅 Wiki 风格：与机器人内置站点（/、/wiki、/chat、/pic）保持同一套配色 */
 :root {
-  color-scheme: dark;
-  --bg: #111418;
-  --panel: #1a1f26;
-  --line: #2a3038;
-  --text: #e6e9ee;
-  --muted: #8b93a1;
-  --accent: #4c8dff;
-  --error: #ff6b6b;
+  --page: #ffffff;
+  --text: #202122;
+  --muted: #54595d;
+  --link: #3366cc;
+  --border: #a2a9b1;
+  --border-light: #c8ccd1;
+  --soft: #f8f9fa;
+  --soft-2: #eaecf0;
+  --error: #b32424;
+  --mono: Consolas, "Cascadia Mono", "Courier New", monospace;
 }
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  background: var(--bg);
+  background: var(--page);
   color: var(--text);
-  font: 15px/1.55 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font: 14.5px/1.7 "Segoe UI", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
 }
 
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
 .topbar {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
   padding: 12px 18px;
-  background: rgba(17, 20, 24, .92);
-  border-bottom: 1px solid var(--line);
-  backdrop-filter: blur(8px);
+  background: var(--page);
+  border-bottom: 1px solid var(--border-light);
 }
 
-.topbar h1 { margin: 0; font-size: 17px; }
+.topbar h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+  font-family: "Noto Serif SC", "Songti SC", Georgia, "Times New Roman", serif;
+}
 .top-actions { display: flex; align-items: center; gap: 12px; }
 .logout-form { margin: 0; }
 .logout, .topbar a {
-  color: var(--accent);
+  color: var(--link);
   background: none;
   border: 0;
   padding: 0;
@@ -44,52 +52,55 @@ body {
   cursor: pointer;
   text-decoration: none;
 }
+.logout:hover, .topbar a:hover { text-decoration: underline; }
 .muted { color: var(--muted); font-size: 13px; }
 
 main {
   max-width: 860px;
   margin: 0 auto;
-  padding: 18px;
+  padding: 16px 18px 48px;
 }
 
-.messages { display: flex; flex-direction: column; gap: 12px; }
+.messages { display: flex; flex-direction: column; gap: 10px; }
 
 .message {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 12px 14px;
+  background: var(--page);
+  border: 1px solid var(--border-light);
+  border-radius: 2px;
+  padding: 10px 14px;
 }
 
 .message-head {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
-.who { font-weight: 600; }
-.time { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.who { font-weight: 600; color: var(--text); }
+.time { color: var(--muted); font-size: 12px; white-space: nowrap; font-family: var(--mono); }
 .text { margin: 0 0 8px; white-space: pre-wrap; word-break: break-word; }
 
 .message img {
   display: block;
   max-width: min(100%, 360px);
   max-height: 360px;
-  border-radius: 8px;
+  border-radius: 2px;
+  border: 1px solid var(--border-light);
   margin: 6px 0;
-  background: #0b0d10;
+  background: var(--soft);
 }
 
 .message video {
   display: block;
   max-width: min(100%, 480px);
   max-height: 360px;
-  border-radius: 8px;
+  border-radius: 2px;
+  border: 1px solid var(--border-light);
   margin: 6px 0;
-  background: #0b0d10;
+  background: var(--soft);
 }
 
-.empty { text-align: center; padding: 40px 0; }
+.empty { text-align: center; padding: 40px 0; color: var(--muted); }
 
 .login-page {
   display: grid;
@@ -100,30 +111,39 @@ main {
 
 .login-box {
   width: min(100%, 360px);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 22px;
+  background: var(--page);
+  border: 1px solid var(--border-light);
+  border-radius: 2px;
+  padding: 20px 22px;
 }
-.login-box h1 { margin: 0 0 4px; font-size: 20px; }
+.login-box h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 400;
+  font-family: "Noto Serif SC", "Songti SC", Georgia, "Times New Roman", serif;
+}
 .login-box label { display: block; margin: 16px 0 6px; font-size: 13px; color: var(--muted); }
 .login-box input {
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #0f1318;
+  padding: 8px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 2px;
+  background: var(--soft);
   color: var(--text);
+  font: inherit;
 }
+.login-box input:focus { outline: none; border-color: var(--link); }
 .login-box button {
   width: 100%;
   margin-top: 16px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
+  padding: 8px 12px;
+  border: 1px solid var(--link);
+  border-radius: 2px;
+  background: var(--soft);
+  color: var(--link);
+  font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
+.login-box button:hover { background: #eaf3ff; }
 .error { color: var(--error); }

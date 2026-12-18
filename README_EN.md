@@ -50,7 +50,8 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 - **MiniHUD reports**: `[Bot]坐标` (dimension + coordinates + facing), `[Bot]时间` (in-game time / day / phase + real system time), `[Bot]史莱姆区块` (DMs all slime chunks within a 10-chunk radius of the current chunk, matching vanilla Java `Random` chunk-for-chunk; world seed is set in the config). Templates for all three are editable.
 - **Chat-log avatars**: player heads are shown before messages on the `/chat` pages (default `https://mc-heads.net/avatar/{player}/24`, URL template configurable, can be disabled; announcements and invalid names get no avatar).
 - **Tweakeroo / TweakerMore behaviour ports**: fast / hold / periodic attack, fast / hold / periodic use, auto best-tool switch, auto weapon switch, broken-tool swap, hand restock, elytra swap, mid-air firework boost, pick-before-place, aim lock, permanent sneak/sprint, auto respawn, safe AFK, auto clean container, auto fill container, auto put-back items, etc. (render-only or input-only tweaks such as freecam and gamma override are not ported).
-- Tests: 259 Python tests pass (17 new v0.4.3 tests: feature registry and config round-trip, `.litematic` parsing / cross-boundary bit packing / rotation, slime chunks checked against Java output, avatar HTML, `[Bot]` commands and printer job construction).
+- **Web site: home page + unified plain style**: new landing page at `/` (cards for the wiki `/wiki`, server chat archive `/chat`, and QQ group images `/pic`); `/chat`, `/chat/<date>`, `/pic` and the home page now share the plain light Minecraft-Wiki style (white background, dark text, blue links, grey borders, no dark gradients or animations) with cross-page navigation in the top bar. Page templates `aafm_py/home.html`, `wiki.html`, `chat_template.html` and their generators are committed to the repo; runtime data (chat logs, images, configs) is never committed.
+- Tests: 267 Python tests pass (25 new v0.4.3 tests: feature registry and config round-trip, `.litematic` parsing / cross-boundary bit packing / rotation, slime chunks checked against Java output, avatar HTML, `[Bot]` commands, printer job construction, and home page / unified site style).
 
 ### v0.4.2
 
@@ -85,7 +86,10 @@ A "client-less" Minecraft AI player: it never opens the game itself. A GUI drive
 │  ├─ receipt_printer.py  #   ESC/POS chat receipt printer
 │  ├─ roster.py           #   Player roster
 │  ├─ updater.py          #   Update check for NapCat and the app
-│  ├─ photo_server.py     #   Local media HTTP server (/pic_http/, /pic, /chat)
+│  ├─ photo_server.py     #   Built-in HTTP server: home `/`, /wiki, /chat, /pic, /pic_http/ and QQ image APIs
+│  ├─ home.html           #   Site home page (cards: wiki / server chat / QQ group images, plain Wiki style)
+│  ├─ wiki.html           #   Player & owner wiki single page (/wiki)
+│  ├─ chat_template.html  #   Chat-log page template (/chat and /chat/<date>)
 │  ├─ affinity.py         #   Affinity data
 │  ├─ bilibili.py         #   Video picks: anime / home / hot / rank / favourites
 │  ├─ features.py         #   Extended-feature registry & config (v0.4.3: auto-fish / printer / container area / MiniHUD / Tweakeroo·TweakerMore ports)

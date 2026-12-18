@@ -476,30 +476,30 @@ class _PhotoHTTPServer(ThreadingHTTPServer):
 # 网页：/chat（聊天记录）与 /pic（QQ 图片）
 # ----------------------------------------------------------------------
 _CHAT_CSS = """
-:root{--bg:#05060b;--panel:rgba(14,16,24,.72);--brd:rgba(255,255,255,.08);--txt:#e6e9f0;--dim:#8b93a7;--acc:#58a6ff;--ok:#7ee787}
+:root{--page:#fff;--text:#202122;--muted:#54595d;--link:#3366cc;--border:#a2a9b1;--border-light:#c8ccd1;--soft:#f8f9fa;--mono:Consolas,"Cascadia Mono","Courier New",monospace}
 *{box-sizing:border-box}html,body{margin:0;padding:0}
-body{min-height:100vh;background:radial-gradient(60vmax 60vmax at 12% 8%,rgba(70,40,150,.40),transparent 62%),radial-gradient(56vmax 56vmax at 88% 18%,rgba(10,110,125,.32),transparent 62%),radial-gradient(64vmax 64vmax at 62% 96%,rgba(120,25,90,.32),transparent 64%),var(--bg);color:var(--txt);font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,"Noto Sans SC",sans-serif}
-main{max-width:1000px;margin:0 auto;padding:0 18px 40px}
-header{position:sticky;top:0;z-index:9;padding:18px 20px 14px;margin:0 -18px 16px;background:rgba(7,9,16,.92);border-bottom:1px solid var(--brd);backdrop-filter:blur(6px)}
-h1{margin:0;font-size:22px;letter-spacing:.5px}
-.sub{margin-top:6px;font-size:12px;color:var(--dim)}
-.tools{display:flex;gap:10px;align-items:center;margin-top:10px}
-.tools a{color:var(--acc);text-decoration:none;font-size:13px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}
-.tools a:hover{background:rgba(88,166,255,.12)}
-.tools .live{margin-left:auto;font-size:12px;color:var(--ok)}
-#list{display:flex;flex-direction:column}
-.msg{display:flex;gap:10px;align-items:baseline;padding:6px 10px;border-radius:8px;line-height:1.62;
-  font-size:14.5px;word-break:break-word;animation:in .18s ease-out}
-.msg:nth-child(even){background:rgba(255,255,255,.02)}
-.msg:hover{background:rgba(120,150,255,.09)}
-@keyframes in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
-.time{font-family:"Cascadia Mono",Consolas,"Courier New",monospace;font-size:11.5px;color:#6f7893;flex:0 0 auto}
-.who{color:var(--acc);font-weight:600;flex:0 0 auto;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.who::after{content:":";color:#7f879b;font-weight:400}
-.kind-server .who{color:var(--ok)}
-.text{white-space:pre-wrap;color:#dde3ef;min-width:0;overflow-wrap:anywhere}
-.foot{margin-top:18px;text-align:center;color:var(--dim);font-size:12px}
-.scroll-btn{position:fixed;right:18px;bottom:18px;display:none;background:rgba(88,166,255,.9);color:#06121f;border:0;border-radius:999px;padding:10px 16px;font-weight:600;cursor:pointer;box-shadow:0 8px 24px -8px #000}
+body{min-height:100vh;background:var(--page);color:var(--text);font-family:"Segoe UI","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;font-size:14.5px;line-height:1.75}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+main{max-width:1000px;margin:0 auto;padding:0 20px 40px}
+header{position:sticky;top:0;z-index:9;padding:16px 20px 12px;margin:0 -20px 14px;background:#fff;border-bottom:1px solid var(--border-light)}
+h1{margin:0;font-size:24px;font-weight:400;font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif}
+.sub{margin-top:6px;font-size:12.5px;color:var(--muted)}
+.tools{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+.tools a{color:var(--link);background:var(--soft);text-decoration:none;font-size:12.5px;border:1px solid var(--border-light);padding:3px 10px;border-radius:2px}
+.tools a:hover{background:#eaf3ff;border-color:var(--link)}
+.tools .live{margin-left:auto;font-size:12px;color:#14866d}
+#list{display:flex;flex-direction:column;border:1px solid var(--border-light);border-radius:2px;background:#fff;padding:4px 0}
+.msg{display:flex;gap:9px;align-items:baseline;padding:4px 12px;line-height:1.65;font-size:14px;word-break:break-word;border-bottom:1px solid #f0f2f4}
+.msg:last-child{border-bottom:0}
+.msg:nth-child(even){background:#fbfcfd}
+.msg:hover{background:#f3f8ff}
+.time{font-family:var(--mono);font-size:11.5px;color:var(--muted);flex:0 0 auto}
+.who{color:#3366cc;font-weight:600;flex:0 0 auto;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who::after{content:":";color:var(--muted);font-weight:400}
+.kind-server .who{color:#14866d}
+.text{white-space:pre-wrap;color:var(--text);min-width:0;overflow-wrap:anywhere}
+.foot{margin-top:18px;text-align:center;color:var(--muted);font-size:12.5px}
+.scroll-btn{position:fixed;right:18px;bottom:18px;display:none;background:#3366cc;color:#fff;border:0;border-radius:2px;padding:8px 14px;font-weight:600;cursor:pointer}
 """
 _CHAT_JS = """
 (function(){
@@ -606,18 +606,34 @@ def build_chat_html(title: str) -> bytes:
 
 
 _PIC_CSS = """
-:root{--bg:#05060b;--panel:rgba(14,16,24,.72);--brd:rgba(255,255,255,.08);--txt:#e6e9f0;--dim:#8b93a7;--acc:#58a6ff}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(60vmax 60vmax at 15% 6%,rgba(70,40,150,.35),transparent 60%),radial-gradient(50vmax 50vmax at 90% 20%,rgba(10,110,125,.28),transparent 60%),var(--bg);color:var(--txt);font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif}
-main{max-width:1100px;margin:0 auto;padding:0 18px 40px}
-header{position:sticky;top:0;z-index:5;padding:18px 20px 14px;margin:0 -18px 16px;background:rgba(7,9,16,.92);border-bottom:1px solid var(--brd)}
-h1{margin:0;font-size:22px}.sub{margin-top:6px;font-size:12px;color:var(--dim)}
-.tools a{color:var(--acc);text-decoration:none;font-size:13px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px;margin-right:8px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
-.card{background:var(--panel);border:1px solid var(--brd);border-radius:12px;overflow:hidden}
-.card a{display:block;aspect-ratio:1/1;background:#0b0f18}
+:root{--page:#fff;--text:#202122;--muted:#54595d;--link:#3366cc;--border:#a2a9b1;--border-light:#c8ccd1;--soft:#f8f9fa;--mono:Consolas,"Cascadia Mono","Courier New",monospace}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:var(--page);color:var(--text);font-family:"Segoe UI","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;font-size:14.5px;line-height:1.75}
+a{color:var(--link);text-decoration:none}
+a:hover{text-decoration:underline}
+.topbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;max-width:1000px;margin:0 auto;padding:14px 20px 10px;border-bottom:1px solid var(--border-light)}
+.topbar h1{margin:0;font-size:21px;font-weight:600;font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif}
+.topnav{display:flex;gap:16px;flex-wrap:wrap;margin-left:auto;font-size:13.5px}
+.topnav a{padding:2px 0}
+.topnav a.on{color:var(--text);font-weight:600;border-bottom:2px solid var(--border)}
+main{max-width:1000px;margin:0 auto;padding:16px 20px 64px;min-width:0}
+header.page{padding:6px 0 12px;margin:0 0 12px;border-bottom:1px solid var(--border)}
+header.page h1{margin:0 0 6px;font-size:25px;font-weight:400;line-height:1.35;font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif}
+.sub{margin:0;font-size:13px;color:var(--muted)}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.tools a{font-size:12.5px;color:var(--link);background:var(--soft);border:1px solid var(--border-light);padding:3px 10px;border-radius:2px}
+.tools a:hover{background:#eaf3ff;border-color:var(--link);text-decoration:none}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.card{background:#fff;border:1px solid var(--border-light);border-radius:2px;overflow:hidden}
+.card:hover{border-color:var(--link)}
+.card a{display:block;aspect-ratio:1/1;background:var(--soft)}
 .card img{width:100%;height:100%;object-fit:cover;display:block}
-.card .cap{padding:6px 8px;font-size:12px;color:var(--dim);display:flex;justify-content:space-between}
-.empty{color:var(--dim);padding:40px;text-align:center}
+.card .cap{padding:5px 8px;font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:6px;border-top:1px solid #eef0f2}
+.card .cap span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.empty{color:var(--muted);padding:40px;text-align:center;border:1px dashed var(--border-light);border-radius:2px}
+footer.foot{display:flex;flex-wrap:wrap;gap:6px 18px;justify-content:space-between;margin-top:26px;padding-top:12px;border-top:1px solid var(--border-light);font-size:12.5px;color:var(--muted)}
+@media (max-width:640px){.topbar{padding:12px 14px 8px}.topnav{margin-left:0}main{padding:12px 14px 54px}header.page h1{font-size:21px}}
 """
 
 
@@ -672,6 +688,37 @@ def wiki_page_bytes() -> bytes:
         except OSError:
             return _WIKI_FALLBACK.encode('utf-8')
     return _WIKI_CACHE['body']
+
+
+# ----------------------------------------------------------------------
+# 网页：首页 /（入口页：使用百科 / 服务器聊天记录 / QQ 群图片）
+# ----------------------------------------------------------------------
+_HOME_CACHE = {'mtime': None, 'body': b''}
+_HOME_FALLBACK = ('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
+                  '<title>AI Helper In Minecraft</title></head><body>'
+                  '<h1>AI Helper In Minecraft</h1>'
+                  '<p>home.html 缺失，请确认 aafm_py/home.html 存在。</p>'
+                  '<ul><li><a href="/wiki">使用百科</a></li>'
+                  '<li><a href="/chat">服务器聊天记录</a></li>'
+                  '<li><a href="/pic">QQ 群图片</a></li></ul>'
+                  '</body></html>')
+
+
+def home_page_bytes() -> bytes:
+    """读取 aafm_py/home.html（按 mtime 缓存），供热加载与测试。"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'home.html')
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return _HOME_FALLBACK.encode('utf-8')
+    if _HOME_CACHE['mtime'] != mtime:
+        try:
+            with open(path, 'rb') as fh:
+                _HOME_CACHE['body'] = fh.read()
+            _HOME_CACHE['mtime'] = mtime
+        except OSError:
+            return _HOME_FALLBACK.encode('utf-8')
+    return _HOME_CACHE['body']
 
 
 _MC_COLORS = {
@@ -828,30 +875,32 @@ def _chat_upload_dialog(date: str = '', max_kb: int = 2048) -> str:
   </div>
 </div>
 <style>
-.up-mask{position:fixed;inset:0;z-index:50;background:rgba(3,5,10,.72);display:flex;
+.up-mask{position:fixed;inset:0;z-index:50;background:rgba(32,33,34,.32);display:flex;
   align-items:center;justify-content:center;padding:20px}
 .up-mask[hidden]{display:none}
-.up-box{width:100%;max-width:520px;background:#0d1119;border:1px solid var(--panel-brd);
-  border-radius:16px;padding:20px 22px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
-.up-box h3{margin:0 0 8px;font-size:17px}
-.up-tip{margin:0 0 14px;font-size:12.5px;line-height:1.7;color:var(--dim)}
-.up-tip code{background:rgba(255,255,255,.07);padding:1px 5px;border-radius:5px}
-.up-box input[type=file]{width:100%;font-size:12.5px;color:var(--txt);
-  background:rgba(255,255,255,.05);border:1px solid var(--panel-brd);border-radius:9px;padding:9px 10px}
+.up-box{width:100%;max-width:520px;background:#fff;border:1px solid var(--border);
+  border-radius:2px;padding:18px 20px;box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.up-box h3{margin:0 0 8px;font-size:17px;font-weight:600}
+.up-tip{margin:0 0 14px;font-size:12.5px;line-height:1.7;color:var(--muted)}
+.up-tip code{background:var(--soft);border:1px solid var(--border-light);
+  padding:0 4px;border-radius:2px;font-family:var(--mono);font-size:12px}
+.up-box input[type=file]{width:100%;font-size:12.5px;color:var(--text);
+  background:var(--soft);border:1px solid var(--border-light);border-radius:2px;padding:7px 9px}
 .up-check{display:flex;gap:7px;align-items:flex-start;margin-top:11px;font-size:12.5px;
-  color:var(--dim);line-height:1.5;cursor:pointer}
-.up-check input{margin-top:3px;accent-color:#58a6ff}
+  color:var(--muted);line-height:1.5;cursor:pointer}
+.up-check input{margin-top:3px;accent-color:#3366cc}
 .up-row{display:flex;gap:10px;margin-top:14px}
-.up-cancel{background:none;border:1px solid var(--panel-brd);color:var(--dim);
-  border-radius:9px;padding:6px 14px;font-size:13px;cursor:pointer}
-.up-msg{margin:12px 0 0;font-size:12.5px;color:var(--dim);min-height:18px}
-.up-msg.bad{color:#ff7d7d}
-.up-msg.good{color:#7ee787}
-.upload-btn{background:rgba(88,166,255,.12);border:1px solid rgba(88,166,255,.35);
-  color:var(--acc);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;
-  font-family:inherit;line-height:1.5}
-.upload-btn:hover{background:rgba(88,166,255,.22)}
-#chatUpSend{font-size:13px;padding:7px 16px}
+.up-cancel{background:var(--soft);border:1px solid var(--border-light);color:var(--text);
+  border-radius:2px;padding:5px 14px;font-size:13px;cursor:pointer;font-family:inherit}
+.up-cancel:hover{border-color:var(--border)}
+.up-msg{margin:12px 0 0;font-size:12.5px;color:var(--muted);min-height:18px}
+.up-msg.bad{color:#b32424}
+.up-msg.good{color:#14866d}
+.upload-btn{background:var(--soft);border:1px solid var(--border-light);
+  color:var(--link);border-radius:2px;padding:3px 10px;font-size:12px;cursor:pointer;
+  font-family:inherit;line-height:1.5;text-decoration:none;display:inline-block}
+.upload-btn:hover{background:#eaf3ff;border-color:var(--link);text-decoration:none}
+#chatUpSend{font-size:13px;padding:6px 16px}
 </style>
 <script>(function(){
   var mask=document.getElementById('chatUpMask'),file=document.getElementById('chatUpFile'),
@@ -913,19 +962,21 @@ def build_chat_index_html(days, title='服务器聊天记录', upload: bool = Fa
         body = ('<div class="download-all"><a href="/chat/download" download>下载全部 HTML</a>'
                 + upload_btn + '</div>'
                 '<div class="days">' + ''.join(rows) + '</div>'
-                '<style>.download-all{margin:8px 0;display:flex;gap:10px;align-items:center}'
-                '.download-all a{color:#58a6ff;text-decoration:none;'
-                'font-size:12px;border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}</style>'
-                '<style>.days{display:flex;flex-direction:column;gap:10px;margin-top:8px}'
+                '<style>.download-all{margin:8px 0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
+                '.download-all a{color:#3366cc;text-decoration:none;background:var(--soft);'
+                'font-size:12.5px;border:1px solid var(--border-light);padding:3px 10px;border-radius:2px}'
+                '.download-all a:hover{background:#eaf3ff;border-color:var(--link)}</style>'
+                '<style>.days{display:flex;flex-direction:column;border:1px solid var(--border-light);'
+                'border-radius:2px;margin-top:8px;background:#fff}'
                 '.day{display:flex;align-items:center;gap:14px;text-decoration:none;'
-                'color:var(--txt);background:var(--panel);border:1px solid var(--panel-brd);'
-                'border-radius:14px;padding:14px 18px}'
-                '.day:hover{border-color:rgba(88,166,255,.45)}'
-                '.day .d{font-size:18px;font-weight:600;color:#9ecbff}'
-                '.day .n{margin-left:auto;color:var(--dim);font-size:13px}'
-                '.day .arrow{color:#58a6ff;font-size:18px}'
-                '.empty{color:var(--dim);text-align:center;padding:48px 12px;'
-                'border:1px dashed var(--panel-brd);border-radius:14px}</style>')
+                'color:var(--text);padding:9px 14px;border-bottom:1px solid #eef0f2}'
+                '.day:last-child{border-bottom:0}'
+                '.day:hover{background:#f3f8ff;text-decoration:none}'
+                '.day .d{font-size:15px;font-weight:600;color:#3366cc;font-family:var(--mono)}'
+                '.day .n{margin-left:auto;color:var(--muted);font-size:13px}'
+                '.day .arrow{color:var(--muted);font-size:18px}'
+                '.empty{color:var(--muted);text-align:center;padding:40px 12px;'
+                'border:1px dashed var(--border-light);border-radius:2px}</style>')
     else:
         body = ('<div class="empty">还没有聊天记录</div>' + upload_btn
                 + '<style>.empty{margin-bottom:12px}</style>')
@@ -961,9 +1012,11 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
            '<a href="/chat/download?date=%s" download>下载当天 HTML</a>'
            '%s'
            '<a href="/chat">返回日期列表</a></div>'
-           '<style>.download-bar{display:flex;gap:10px;margin:0 10px 8px;align-items:center}'
-           '.download-bar a{color:#58a6ff;text-decoration:none;font-size:12px;'
-           'border:1px solid rgba(88,166,255,.35);padding:4px 10px;border-radius:8px}</style>'
+           '<style>.download-bar{display:flex;gap:8px;margin:2px 10px 8px;align-items:center;flex-wrap:wrap}'
+           '.download-bar a{color:#3366cc;text-decoration:none;font-size:12.5px;'
+           'border:1px solid var(--border-light);background:var(--soft);padding:3px 10px;border-radius:2px}'
+           '.download-bar a:hover{background:#eaf3ff;border-color:var(--link);text-decoration:none}'
+           '.download-bar .upload-btn{color:#3366cc;background:var(--soft)}</style>'
            % (_chat_esc(date), _chat_upload_button() if upload else ''))
     if msgs:
         body = [bar] + [_chat_msg_html(m) for m in msgs]
@@ -1043,11 +1096,26 @@ def build_pic_html(items) -> bytes:
     page = f"""<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QQ 图片 · AI Helper In Minecraft</title><style>{_PIC_CSS}</style></head>
-<body><main>
-<header><h1>QQ 图片</h1><div class="sub">图片路径 /pic/picNumber.ext · 按序号访问原图</div>
-<div class="tools"><a href="/chat">聊天记录</a><a href="/pic">刷新</a></div></header>
+<title>QQ 群图片 · AI Helper In Minecraft</title><style>{_PIC_CSS}</style></head>
+<body>
+<div class="topbar">
+  <h1>AI Helper In Minecraft</h1>
+  <nav class="topnav" aria-label="主导航">
+    <a href="/">首页</a>
+    <a href="/wiki">使用百科</a>
+    <a href="/chat">聊天记录</a>
+    <a class="on" href="/pic">QQ 群图片</a>
+  </nav>
+</div>
+<main>
+<header class="page"><h1>QQ 群图片</h1>
+<div class="sub">QQ 群图片墙 · 按序号访问原图（/pic/序号.扩展名）</div>
+<div class="tools"><a href="/pic">刷新</a><a href="/chat">聊天记录</a></div></header>
 <div class="grid">{body}</div>
+<footer class="foot">
+  <span>AI Helper In Minecraft · QQ 群图片 · 由内置 Python HTTP 服务在 <code>/pic</code> 提供</span>
+  <span><a href="/">首页</a> · <a href="/wiki">使用百科</a> · <a href="/chat">聊天记录</a></span>
+</footer>
 </main></body></html>"""
     return page.encode('utf-8')
 
@@ -1208,6 +1276,13 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         path = self._path()
         if path.startswith(PHOTO_PREFIX):
             self._serve_file(head_only=True)
+        elif path in ('/', '/home', '/home/', '/home.html', '/index.html'):
+            body = home_page_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self._cors()
+            self.end_headers()
         elif path in ('/wiki', '/wiki/', '/wiki.html'):
             body = wiki_page_bytes()
             self.send_response(200)
@@ -1240,6 +1315,9 @@ class _PhotoHandler(BaseHTTPRequestHandler):
             self._serve_file()
             return
 
+        if path in ('/', '/home', '/home/', '/home.html', '/index.html'):
+            self._send_bytes(home_page_bytes(), 'text/html; charset=utf-8')
+            return
         if path in ('/chat', '/chat/'):
             self._serve_chat_page()
             return

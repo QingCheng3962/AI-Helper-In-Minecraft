@@ -59,7 +59,8 @@
 - **MiniHUD 汇报**：`[Bot]坐标`（维度 + 坐标 + 朝向）、`[Bot]时间`（游戏内时间/第几天/时段 + 现实系统时间）、`[Bot]史莱姆区块`（私聊汇报以当前区块为圆心、半径 10 区块内的史莱姆区块，算法与原版 Java `Random` 逐区块一致；世界种子在配置里填）；三项文案模板均可在配置里改。
 - **聊天记录头像**：`/chat` 聊天记录网页与实时追加消息前显示玩家头像（默认 `https://mc-heads.net/avatar/{player}/24`，可改 URL 模板、可关闭；玩家名不合法或服务器公告不显示）。
 - **Tweakeroo / TweakerMore 行为移植**：快速攻击 / 持续攻击 / 周期攻击、快速使用 / 持续使用 / 周期使用、自动切换最佳工具、自动切换武器、快坏工具替换、主手补货、鞘翅自动替换、空中自动放烟花、放置前选方块、瞄准锁定、永久潜行/疾跑、自动重生、安全挂机、自动清空容器、自动填充容器、自动放回同类物品等（纯渲染/鼠标键盘类如灵魂出窍、伽马覆写不移植）。
-- 测试：Python 259 项通过（新增 v0.4.3 扩展功能 17 项：功能注册表与配置往返、.litematic 解析/跨界位打包/旋转、史莱姆区块与 Java 结果对齐、头像 HTML、`[Bot]` 命令与打印任务构造）。
+- **网页站点：首页 + 统一素雅风格**：新增站点首页 `/`（入口卡片：使用百科 `/wiki`、服务器聊天记录 `/chat`、QQ 群图片 `/pic`），`/chat`、`/chat/<日期>`、`/pic` 与首页统一成浅色素雅 Wiki 风格（白底黑字、蓝色链接、灰色边框，去掉深色渐变与动画），各页顶栏互通导航；页面模板 `aafm_py/home.html`、`wiki.html`、`chat_template.html` 与生成代码随仓库提交，聊天记录 / 图片 / 配置等运行数据不入库。
+- 测试：Python 267 项通过（新增 v0.4.3 测试 25 项：功能注册表与配置往返、.litematic 解析/跨界位打包/旋转、史莱姆区块与 Java 结果对齐、头像 HTML、`[Bot]` 命令、打印任务构造，以及首页/网页统一风格）。
 
 ### v0.4.2
 
@@ -94,7 +95,10 @@
 │  ├─ receipt_printer.py  #   ESC/POS 聊天小票机
 │  ├─ roster.py           #   玩家资料库
 │  ├─ updater.py          #   启动时联网检查 NapCat / 本程序更新
-│  ├─ photo_server.py     #   本地图片 HTTP 服务（仅 /pic_http/）
+│  ├─ photo_server.py     #   内置 HTTP 服务：首页 /、/wiki、/chat、/pic、/pic_http/ 与 QQ 图片 API
+│  ├─ home.html           #   站点首页（卡片入口：使用百科 / 服务器聊天记录 / QQ 群图片，素雅 Wiki 风格）
+│  ├─ wiki.html           #   使用百科单页（/wiki）
+│  ├─ chat_template.html  #   聊天记录页模板（/chat 与 /chat/<日期>）
 │  ├─ affinity.py         #   好感度数据（affinity.json）
 │  ├─ bilibili.py         #   视频推荐：番剧榜 / 首页推荐 / 热门 / 排行 / 收藏夹
 │  ├─ features.py         #   扩展功能注册表与配置（v0.4.3：自动钓鱼 / 投影打印 / 容器区域 / MiniHUD / Tweakeroo·TweakerMore 移植）
