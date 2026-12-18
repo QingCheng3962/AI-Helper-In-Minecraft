@@ -40,7 +40,7 @@ ROOT_FILES = [
     'README.md', 'README_EN.md', 'AGENTS.md',
     'app.js', 'bot_engine.js', 'qq_engine.js', 'autoeat.js', 'bookwriter.js',
     'quiz.js', 'verify.js', '3rdparty_auth.js', 'msa_auth.js', 'logger.js',
-    'utils.js', 'features.js', 'printer.js',
+    'utils.js', 'features.js', 'printer.js', 'chat_parse.js',
 ]
 # 要发布的子目录（只发 .py / .html / .md）
 SUBDIRS = [('aafm_py', ('.py', '.html')), ('docs', ('.md',))]

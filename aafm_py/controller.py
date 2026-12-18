@@ -795,6 +795,13 @@ class Controller:
             self._post_ui({'kind': 'log', 'level': 'error',
                            'message': '无法发送（未连接）。'})
 
+    def _reply_to(self, player: str, text: str, private: bool = False) -> None:
+        """按触发渠道回复：/msg、/tell 私聊触发就用 /msg 回给玩家，公屏触发照旧发公屏。"""
+        if private:
+            self._quiz_private(player, text)
+        else:
+            self.send_chat(text)
+
     # ------------------------------------------------------------------
     # 自触发防线：记住「机器人自己发出去的话」，服务器把它广播回来时别再当成新消息
     # ------------------------------------------------------------------
@@ -1250,13 +1257,14 @@ class Controller:
         return {'ok': True, 'message': '已开始投影打印。', 'mode': mode,
                 'total': len(job.get('blocks') or [])}
 
-    def _request_bot_state(self, player: str, kind: str) -> bool:
+    def _request_bot_state(self, player: str, kind: str, private: bool = False) -> bool:
         if not self._engine.running:
-            self.send_chat('【Bot】我还没上线，读不到位置 / 时间。')
+            self._reply_to(player, '【Bot】我还没上线，读不到位置 / 时间。', private)
             return False
         self._bot_state_req += 1
         rid = self._bot_state_req
-        self._bot_state_pending = {rid: {'player': player, 'kind': kind}}
+        self._bot_state_pending = {rid: {'player': player, 'kind': kind,
+                                         'private': bool(private)}}
         try:
             self._engine.send({'type': 'reportState', 'reqId': rid})
         except Exception:  # noqa: BLE001
@@ -1267,33 +1275,34 @@ class Controller:
         req = self._bot_state_pending.pop(int(req_id or 0), None)
         if not req:
             return
+        private = bool(req.get('private'))
+        player = req.get('player') or ''
         if not state:
-            self.send_chat('【Bot】还没进入服务器，读不到当前位置。')
+            self._reply_to(player, '【Bot】还没进入服务器，读不到当前位置。', private)
             return
         kind = req.get('kind')
-        player = req.get('player') or ''
         feats = self.config.features
         if kind == 'coords':
             tmpl = str(feats.param('hud_coords', 'template', ''))
             text = hud.format_coords(state, tmpl)
-            self.send_chat(text)
+            self._reply_to(player, text, private)
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[坐标] {player} 查询了坐标'})
         elif kind == 'time':
             tmpl = str(feats.param('hud_time', 'template', ''))
             text = hud.format_time(state, tmpl)
-            self.send_chat(text)
+            self._reply_to(player, text, private)
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[时间] {player} 查询了时间'})
         elif kind == 'slime':
             seed_raw = str(feats.param('hud_slime', 'seed', '') or '').strip()
             if not seed_raw:
-                self.send_chat('【史莱姆区块】还没配置世界种子：请在 GUI「扩展功能 → MiniHUD 史莱姆区块 → 配置」里填写世界种子。')
+                self._reply_to(player, '【史莱姆区块】还没配置世界种子：请在 GUI「扩展功能 → MiniHUD 史莱姆区块 → 配置」里填写世界种子。', private)
                 return
             try:
                 seed = int(seed_raw)
             except ValueError:
-                self.send_chat('【史莱姆区块】世界种子不是有效整数，请重新配置。')
+                self._reply_to(player, '【史莱姆区块】世界种子不是有效整数，请重新配置。', private)
                 return
             radius = int(float(feats.param('hud_slime', 'radius', 10) or 10) or 10)
             tmpl = str(feats.param('hud_slime', 'template', ''))
@@ -1302,7 +1311,8 @@ class Controller:
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[史莱姆区块] {player} 查询了半径 {radius} 内的史莱姆区块（已私聊）'})
 
-    def _maybe_bot_features(self, player: str, content: str, raw: str = '') -> bool:
+    def _maybe_bot_features(self, player: str, content: str, raw: str = '',
+                            private: bool = False) -> bool:
         """[Bot]开始/关闭自动钓鱼、[Bot]坐标、[Bot]史莱姆区块、[Bot]时间。"""
         text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
         m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
@@ -1314,24 +1324,24 @@ class Controller:
             return False
         if low in ('开始自动钓鱼', '开启自动钓鱼', '自动钓鱼开始', '开启钓鱼', '开始钓鱼', 'autofish on'):
             self.set_feature_enabled('autofish', True)
-            self.send_chat('【自动钓鱼】已开启，机器人会自动抛竿 / 收杆。')
+            self._reply_to(player, '【自动钓鱼】已开启，机器人会自动抛竿 / 收杆。', private)
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[自动钓鱼] {player} 开启了自动钓鱼'})
             return True
         if low in ('关闭自动钓鱼', '停止自动钓鱼', '结束自动钓鱼', '关闭钓鱼', '停止钓鱼', 'autofish off'):
             self.set_feature_enabled('autofish', False)
-            self.send_chat('【自动钓鱼】已关闭。')
+            self._reply_to(player, '【自动钓鱼】已关闭。', private)
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[自动钓鱼] {player} 关闭了自动钓鱼'})
             return True
         if low in ('坐标', '位置', '当前位置', '坐标汇报', 'coords', 'pos'):
-            self._request_bot_state(player, 'coords')
+            self._request_bot_state(player, 'coords', private)
             return True
         if low in ('史莱姆区块', '史莱姆', '史莱姆区块查询', 'slime'):
-            self._request_bot_state(player, 'slime')
+            self._request_bot_state(player, 'slime', private)
             return True
         if low in ('时间', '游戏时间', '现在时间', '时间汇报', 'time', 'now'):
-            self._request_bot_state(player, 'time')
+            self._request_bot_state(player, 'time', private)
             return True
         return False
 
@@ -2570,7 +2580,8 @@ class Controller:
                 return tok
         return tokens[0] if tokens else '[AI]'
 
-    def _maybe_bot_literal(self, player: str, content: str, raw: str = '') -> bool:
+    def _maybe_bot_literal(self, player: str, content: str, raw: str = '',
+                           private: bool = False) -> bool:
         """[Bot]Help / [Bot]运势 / [Bot]签到 等固定菜单命令。"""
         text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
         m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
@@ -2583,17 +2594,18 @@ class Controller:
                            'message': f'[帮助] {player} 打开了 [Bot]Help 菜单（已私聊）'})
             return True
         if cmd in ('运势', '今日运势', '今日吉凶', '吉凶', 'fortune'):
-            self._reply_fortune(player)
+            self._reply_fortune(player, private)
             return True
         if cmd in ('签到', '打卡', 'checkin', 'check-in', '每日签到'):
-            self._do_checkin(player)
+            self._do_checkin(player, private)
             return True
         if cmd in ('聊天记录', '聊天记录网页', '记录', 'chat'):
             self._quiz_private(player, '聊天记录网页：' + self.chat_page_url())
             return True
         return False
 
-    def _maybe_bot_movement(self, player: str, content: str, raw: str = '') -> bool:
+    def _maybe_bot_movement(self, player: str, content: str, raw: str = '',
+                            private: bool = False) -> bool:
         """[Bot]向前/后/左/右/左后... 或 [Bot]走到 x,z → 交给 mineflayer 行走。"""
         text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
         m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
@@ -2605,7 +2617,7 @@ class Controller:
         if body in ('停止', '停下', '停', 'stop'):
             try:
                 self._engine.send({'type': 'stopMove'})
-                self.send_chat('【Bot】已停止移动。')
+                self._reply_to(player, '【Bot】已停止移动。', private)
             except Exception:  # noqa: BLE001
                 pass
             return True
@@ -2623,11 +2635,11 @@ class Controller:
             seconds = float(dm.group(2)) if dm.group(2) else 1.2
             seconds = max(0.2, min(10.0, seconds))
             if not self._engine.running:
-                self.send_chat('【Bot】我还没上线，暂时走不了。')
+                self._reply_to(player, '【Bot】我还没上线，暂时走不了。', private)
                 return True
             # 真正的移动由 bot_engine.js 直接解析并执行；这里只负责回复，
             # 不再重复发 stdin 命令，避免两个移动定时器互相打断。
-            self.send_chat(f'【Bot】向{self._dir_label(direction)}走 {seconds:g} 秒。')
+            self._reply_to(player, f'【Bot】向{self._dir_label(direction)}走 {seconds:g} 秒。', private)
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[Bot移动] {player} → {direction} {seconds:g}s'})
             return True
@@ -2635,11 +2647,11 @@ class Controller:
                        r'\s*[,，\s]+z?\s*[=:：]?\s*(-?\d+(?:\.\d+)?)', body, re.I)
         if cm:
             if not self._engine.running:
-                self.send_chat('【Bot】我还没上线，暂时走不了。')
+                self._reply_to(player, '【Bot】我还没上线，暂时走不了。', private)
                 return True
             x, z = float(cm.group(1)), float(cm.group(2))
             # 移动由 Node 端直接执行，Python 只回复。
-            self.send_chat(f'【Bot】开始走向 x={x:g}, z={z:g}。')
+            self._reply_to(player, f'【Bot】开始走向 x={x:g}, z={z:g}。', private)
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[Bot移动] {player} → x={x:g}, z={z:g}'})
             return True
@@ -2651,10 +2663,12 @@ class Controller:
                 'left_forward': '左前', 'right_forward': '右前',
                 'left_back': '左后', 'right_back': '右后'}.get(direction, direction)
 
-    def _maybe_bot_command(self, player: str, content: str, raw: str = '') -> bool:
+    def _maybe_bot_command(self, player: str, content: str, raw: str = '',
+                           private: bool = False) -> bool:
         """处理 ``[提示词]帮助`` / ``[提示词]好感度`` / ``[提示词]视频推荐`` / ``[提示词]今日幸运值``。
 
-        返回 True 表示已处理（AI 别再插嘴）。
+        返回 True 表示已处理（AI 别再插嘴）。``private=True`` 表示来自 /msg、/tell 私聊，
+        回复也会走私聊。
         """
         text = (raw or content or '').strip()
         if not text:
@@ -2678,19 +2692,19 @@ class Controller:
                 return True
             if head_low in ('好感度', '好感', '亲密度', 'affinity'):
                 target = after[len(head):].strip() or player
-                self._reply_affinity(player, target)
+                self._reply_affinity(player, target, private)
                 return True
             if head_low in ('视频推荐', '推荐视频', '视频', 'b站', 'bilibili', '看看视频', '追番'):
-                self._handle_video_request(player)
+                self._handle_video_request(player, private)
                 return True
             if head_low in ('今日幸运值', '幸运值', '今日幸运', '幸运', 'lucky'):
-                self._reply_lucky(player)
+                self._reply_lucky(player, private)
                 return True
             if head_low in ('签到', '打卡', 'checkin', 'check-in', '每日签到'):
-                self._do_checkin(player)
+                self._do_checkin(player, private)
                 return True
             if head_low in ('今日运势', '运势', '今日吉凶', '吉凶', 'fortune'):
-                self._reply_fortune(player)
+                self._reply_fortune(player, private)
                 return True
         return False
 
@@ -2706,29 +2720,30 @@ class Controller:
             self.config.misc = cfg
         return cfg
 
-    def _handle_video_request(self, player: str) -> None:
+    def _handle_video_request(self, player: str, private: bool = False) -> None:
         cfg = self._misc()
         if not cfg.videoEnabled:
-            self.send_chat('【视频推荐】这个功能没开（服主可在「杂项」页打开）')
+            self._reply_to(player, '【视频推荐】这个功能没开（服主可在「杂项」页打开）', private)
             return
         if (cfg.videoSource or '') == 'fav' and not (cfg.biliCookie or '').strip():
-            self.send_chat('【视频推荐】现在是「我的收藏夹」来源，但还没配 B 站 Cookie，'
-                           '服主在「杂项」页填一下 SESSDATA 就能用~')
+            self._reply_to(player, '【视频推荐】现在是「我的收藏夹」来源，但还没配 B 站 Cookie，'
+                                   '服主在「杂项」页填一下 SESSDATA 就能用~', private)
             return
         now = time.time()
         cool = float(cfg.videoCooldownSeconds)
         last = self._video_last_at
         if last and now - last < cool:
             wait = int(cool - (now - last)) + 1
-            self.send_chat(cfg.videoCoolText.replace('{wait}', str(wait))
-                           .replace('{player}', player))
+            self._reply_to(player, cfg.videoCoolText.replace('{wait}', str(wait))
+                           .replace('{player}', player), private)
             return
         self._video_last_at = now
         self._post_ui({'kind': 'log', 'level': 'info',
                        'message': f'[视频推荐] {player} 要推荐（{cfg.source_name()}，正在抓一批新的）'})
-        threading.Thread(target=self._video_worker, args=(player,), daemon=True).start()
+        threading.Thread(target=self._video_worker, args=(player, private),
+                         daemon=True).start()
 
-    def _video_worker(self, player: str) -> None:
+    def _video_worker(self, player: str, private: bool = False) -> None:
         from . import bilibili
         cfg = self._misc()
         source = cfg.videoSource or 'anime'
@@ -2750,13 +2765,13 @@ class Controller:
         if not items:
             self._post_ui({'kind': 'log', 'level': 'warn',
                            'message': f'[视频推荐] 抓取失败（{cfg.source_name()}）：{why}'})
-            self.send_chat(cfg.videoFailText.replace('{player}', player))
+            self._reply_to(player, cfg.videoFailText.replace('{player}', player), private)
             return
         seen[seen_key] = (used + [str(x.get('id')) for x in items])[-60:]
         head = (cfg.videoTitle.replace('{player}', player)
                 .replace('{count}', str(len(items)))
                 .replace('{source}', cfg.source_name()))
-        self.send_chat(head)
+        self._reply_to(player, head, private)
         for i, it in enumerate(items, 1):
             line = (cfg.videoItemText
                     .replace('{index}', str(i))
@@ -2766,11 +2781,11 @@ class Controller:
             line = ' '.join(line.split())
             if len(line) > 200:
                 line = line[:196] + '… ' + (it.get('link') or '')
-            self.send_chat(line)
+            self._reply_to(player, line, private)
             time.sleep(0.4)
         self._post_ui({'kind': 'log', 'level': 'info',
-                       'message': f'[视频推荐] 已在公屏推 {len(items)} 条（{cfg.source_name()}，'
-                                  f'{player} 点的）'})
+                       'message': f'[视频推荐] 已{"私聊" if private else "在公屏"}推 {len(items)} 条'
+                                  f'（{cfg.source_name()}，{player} 点的）'})
 
     # ------------------------------------------------------------------
     # 今日幸运值（当天第一次查询时随机定下来，存进 daily.db → 重启不变）
@@ -2826,19 +2841,19 @@ class Controller:
             parts.append('，'.join(str(cfg.fortuneJiPrefix) + item for item in ji))
         return '｜'.join(parts)
 
-    def _reply_fortune(self, player: str) -> None:
+    def _reply_fortune(self, player: str, private: bool = False) -> None:
         line = self._fortune_text(player)
         if not line:
-            self.send_chat('【今日运势】这个功能没开（服主可在「杂项」页打开）')
+            self._reply_to(player, '【今日运势】这个功能没开（服主可在「杂项」页打开）', private)
             return
-        self.send_chat(line)
+        self._reply_to(player, line, private)
         self._post_ui({'kind': 'log', 'level': 'info',
                        'message': f'[今日运势] {player} 查询了今日运势'})
 
-    def _reply_lucky(self, player: str) -> None:
+    def _reply_lucky(self, player: str, private: bool = False) -> None:
         cfg = self._misc()
         if not cfg.luckEnabled:
-            self.send_chat('【今日幸运值】这个功能没开（服主可在「杂项」页打开）')
+            self._reply_to(player, '【今日幸运值】这个功能没开（服主可在「杂项」页打开）', private)
             return
         mx = max(2, int(cfg.luckMax or 100))
         val = self._lucky_value(player)
@@ -2859,15 +2874,19 @@ class Controller:
                 .replace('{max}', str(mx))
                 .replace('{comment}', tail)
                 .replace('{date}', time.strftime('%Y-%m-%d', time.localtime())))
-        self.send_chat(text)
+        self._reply_to(player, text, private)
 
     # ------------------------------------------------------------------
     # 每日签到（[提示词]签到）：奖励金钱 / 物品，用配好的两条命令发出去
     # ------------------------------------------------------------------
-    def _do_checkin(self, player: str) -> None:
+    def _do_checkin(self, player: str, private: bool = False) -> None:
         cfg = self._misc()
+
+        def say(t: str) -> None:
+            self._reply_to(player, t, private)
+
         if not cfg.checkinEnabled:
-            self.send_chat(cfg.checkinOffText.replace('{player}', player))
+            say(cfg.checkinOffText.replace('{player}', player))
             return
         meta = {}
 
@@ -2890,12 +2909,12 @@ class Controller:
 
         info = self.daily.sign(player, reward_factory=reward_plan)
         if info.get('reason') in ('storage_error', 'invalid_player'):
-            self.send_chat(f'【簽到】{player} 本次簽到未能儲存，未發送獎勵，請稍後重試。')
+            say(f'【簽到】{player} 本次簽到未能儲存，未發送獎勵，請稍後重試。')
             self._post_ui({'kind': 'log', 'level': 'error',
                            'message': f'[簽到] {player} 簽到儲存失敗，已阻止發獎。'})
             return
         if info.get('reason') == 'invalid_reward':
-            self.send_chat(f'【簽到】{player} 獎勵命令設定無效，本次未簽到、未發獎，請管理者修正後重試。')
+            say(f'【簽到】{player} 獎勵命令設定無效，本次未簽到、未發獎，請管理者修正後重試。')
             return
         attempted = False
         try:
@@ -2919,7 +2938,7 @@ class Controller:
                     break
             rewards = self.daily.rewards(player, info['day'])
         except Exception:  # noqa: BLE001
-            self.send_chat(f'【簽到】{player} 獎勵紀錄讀寫失敗，已停止發送；請管理者核對，勿盲目補發。')
+            say(f'【簽到】{player} 獎勵紀錄讀寫失敗，已停止發送；請管理者核對，勿盲目補發。')
             self._post_ui({'kind': 'log', 'level': 'error',
                            'message': f'[簽到] {player} 獎勵紀錄讀寫失敗，已停止本輪發送。'})
             return
@@ -2928,18 +2947,18 @@ class Controller:
         submitted = sum(r['state'] == 'submitted' for r in rewards)
         status = '獎勵命令已提交，實際到帳尚未確認。' if rewards else '本次未設定獎勵。'
         if pending or unknown:
-            self.send_chat(f'【簽到】{player} 簽到已記錄；待補送 {pending} 項、已提交 {submitted} 項、'
+            say(f'【簽到】{player} 簽到已記錄；待補送 {pending} 項、已提交 {submitted} 項、'
                            f'結果未確認 {unknown} 項。再次簽到只補送確定未送出的項目；未知結果請管理者核對。')
             return
         if not info.get('ok'):
             if attempted:
-                self.send_chat(f'【簽到】{player} 補領處理完成；{status}')
+                say(f'【簽到】{player} 補領處理完成；{status}')
                 return
             text = (cfg.checkinRepeatText
                     .replace('{player}', player)
                     .replace('{streak}', str(info.get('streak') or 0))
                     .replace('{total}', str(info.get('total') or 0)))
-            self.send_chat(text + (' ' + status if rewards else ''))
+            say(text + (' ' + status if rewards else ''))
             return
         money, item, count = meta['money'], meta['item'], meta['count']
         items_txt = f'{item} x{count}' if item else ''
@@ -2952,11 +2971,11 @@ class Controller:
                 .replace('{items}', f' + {items_txt}' if items_txt else '')
                 .replace('{streak}', str(info['streak']))
                 .replace('{total}', str(info['total'])))
-        self.send_chat(text.replace('{reward_status}', status) if '{reward_status}' in text else text + ' ' + status)
+        say(text.replace('{reward_status}', status) if '{reward_status}' in text else text + ' ' + status)
         if cfg.fortuneEnabled:
             fortune = self._fortune_text(player)
             if fortune:
-                self.send_chat(fortune)
+                say(fortune)
 
     @staticmethod
     def _reward_command(template: str, player: str, value: int,
@@ -3118,6 +3137,7 @@ class Controller:
             '',
             '【聊天 / 菜单】',
             f'· 聊天：消息前带提示词 {trigger_hint}',
+            '· 私聊触发：/msg 或 /tell 机器人 发 [Bot]xxx —— 只执行 [Bot] 功能并私聊回复，不会触发 AI 聊天',
             '· 菜单：[Bot]Help（本菜单）',
             '· 运势：[Bot]运势；签到：[Bot]签到',
             '',
@@ -3162,16 +3182,17 @@ class Controller:
                 break
             time.sleep(0.35)
 
-    def _reply_affinity(self, asker: str, target: str) -> None:
-        """回复好感度（公屏，带等级）。"""
+    def _reply_affinity(self, asker: str, target: str, private: bool = False) -> None:
+        """回复好感度（带等级）；私聊触发就用 /msg 回。"""
         cfg = getattr(self.config, 'affinity', None)
         if cfg is not None and not cfg.enabled:
-            self.send_chat('【好感度】这个功能没开（服主可在 config.json 的 affinity 段打开）')
+            self._reply_to(asker, '【好感度】这个功能没开（服主可在 config.json 的 affinity 段打开）',
+                           private)
             return
         info = self.affinity.info(target)
         tail = '已经是最高档啦' if info['next'] is None else f"距离下一档还差 {info['toNext']} 点"
-        self.send_chat(f"【好感度】{info['name']}：{info['score']} 分"
-                       f"（{info['level']}，{info['blurb']}）— {tail}")
+        self._reply_to(asker, f"【好感度】{info['name']}：{info['score']} 分"
+                              f"（{info['level']}，{info['blurb']}）— {tail}", private)
         self._post_ui({'kind': 'log', 'level': 'info',
                        'message': f"[好感度] {asker} 查询了 {info['name']}："
                                   f"{info['score']}（{info['level']}）"})
@@ -4770,17 +4791,21 @@ class Controller:
                 return
             if not private and self._maybe_relay_mc_to_qq(player, content):
                 return
-            if self._maybe_bot_literal(player, content, raw):
+            if self._maybe_bot_literal(player, content, raw, private):
                 return
-            if self._maybe_bot_movement(player, content, raw):
+            if self._maybe_bot_movement(player, content, raw, private):
                 return
-            if self._maybe_bot_features(player, content, raw):
+            if self._maybe_bot_features(player, content, raw, private):
                 return
-            if self._maybe_bot_command(player, content, raw):
+            if self._maybe_bot_command(player, content, raw, private):
                 return
             if self._maybe_quiz_chat(player, content, raw):
                 return
             if not private and self._maybe_song_reply(player, content, raw):
+                return
+            if private:
+                # /msg、/tell 私聊只触发上面的 [Bot] 功能 / 提示词命令，
+                # 不再进入 AI 对话（私聊发 [Bot]xxx 不会被 AI 回复）。
                 return
             if self.ai_player:
                 try:

@@ -84,45 +84,8 @@ function makeLogger() {
     };
 }
 
-// --- Chat parsing (server-specific formats + standard vanilla) ---
-function parseChat(message) {
-    if (typeof message !== 'string' || !message) return null;
-
-    // Private message: [player -> me] content
-    let match = message.match(/^\[(.*?)\s*->\s*me\]\s*(.*)$/);
-    if (match) {
-        return { player: match[1].trim(), content: match[2].trim(), isPrivate: true, guild: null };
-    }
-
-    // Guild / public with » / > / : separator.
-    // Allows an optional leading '|' and zero or more [title] prefixes,
-    // e.g. "|[工会]Name » hi", "|Name » hi", "[工会]Name » hi", "Name » hi".
-    match = message.match(/^\|?\s*((?:\[[^\]]*\]\s*)*)([A-Za-z0-9_]{1,16})\s*[»>:]\s*(.+)$/);
-    if (match) {
-        const prefix = match[1] || '';
-        const gm = prefix.match(/\[([^\]]*)\]/);
-        return {
-            player: match[2].trim(),
-            content: match[3].trim(),
-            isPrivate: false,
-            guild: gm ? gm[1].trim() : null
-        };
-    }
-
-    // Standard vanilla: <player> content
-    match = message.match(/^<([^>]{1,32})>\s*(.+)$/);
-    if (match) {
-        return { player: match[1].trim(), content: match[2].trim(), isPrivate: false, guild: null };
-    }
-
-    // [player] content  (player-like name to avoid matching system tags)
-    match = message.match(/^\[([A-Za-z0-9_]{1,16})\]\s*(.+)$/);
-    if (match) {
-        return { player: match[1].trim(), content: match[2].trim(), isPrivate: false, guild: null };
-    }
-
-    return null;
-}
+// --- Chat parsing (server-specific formats + standard vanilla; see chat_parse.js) ---
+const { parseChat } = require('./chat_parse');
 
 // --- Config ---
 const configPath = process.argv[2];
@@ -522,7 +485,7 @@ bot.on('message', (jsonMsg, position) => {
 
     if (quiz) quiz.onChat(raw);
 
-    const chat = parseChat(raw);
+    const chat = parseChat(raw, (bot && bot.username) || '');
     if (chat) {
         if (chat.player && bot.username && chat.player.toLowerCase() === bot.username.toLowerCase()) return;
         // 服务端实测时，聊天内容直接由 Node 解析一次，避免 Python -> stdin 链路丢命令。

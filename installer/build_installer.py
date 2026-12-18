@@ -56,7 +56,7 @@ LIB_SKIP = {'site-packages', 'test', 'tests', 'idlelib', 'lib2to3', 'ensurepip',
 #: 根目录要带上的文件
 ROOT_FILES = [
     'main.py', 'bot_engine.js', 'qq_engine.js', 'bookwriter.js', 'quiz.js', 'autoeat.js',
-    'features.js', 'printer.js',
+    'features.js', 'printer.js', 'chat_parse.js',
     '3rdparty_auth.js', 'msa_auth.js', 'utils.js', 'logger.js', 'verify.js', 'app.js',
     'package.json', 'package-lock.json', 'requirements.txt', 'README.md', 'README_EN.md',
     'LICENSE', '.env.example', 'AGENTS.md',
