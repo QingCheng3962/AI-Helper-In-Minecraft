@@ -867,7 +867,8 @@ def chat_avatar_url(name: str) -> str:
             return tmpl.replace('{player}', urllib.parse.quote(n)).replace('{size}', '24')
         except Exception:  # noqa: BLE001
             return ''
-    return '/chat/avatar/' + urllib.parse.quote(n) + '.png'
+    # ?v=2：给头像 URL 带个版本号，避免浏览器/反代把旧渲染结果缓存住
+    return '/chat/avatar/' + urllib.parse.quote(n) + '.png?v=2'
 
 
 def _chat_msg_html(m) -> str:
@@ -1094,7 +1095,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
                  'if(av&&av.enabled&&m.kind!=="server"&&/^[A-Za-z0-9_]{1,16}$/.test(String(m.player||""))){'
                  'var im=document.createElement("img");im.className="avatar";im.alt="";im.loading="lazy";'
                  'im.setAttribute("referrerpolicy","no-referrer");'
-                 'im.src=(av.template?String(av.template).replace("{player}",encodeURIComponent(m.player)).replace("{size}","24"):("/chat/avatar/"+encodeURIComponent(m.player)+".png"));'
+                 'im.src=(av.template?String(av.template).replace("{player}",encodeURIComponent(m.player)).replace("{size}","24"):("/chat/avatar/"+encodeURIComponent(m.player)+".png?v=2"));'
                  'im.onerror=function(){this.style.visibility="hidden";};el.appendChild(im);}'
                  'var a=document.createElement("span");a.className="time";a.textContent=fmt(m.t);el.appendChild(a);'
                  'if(m.tag){var b=document.createElement("span");b.className="tag";b.textContent=m.tag;el.appendChild(b);}'
@@ -1341,7 +1342,7 @@ class _PhotoHandler(BaseHTTPRequestHandler):
             self.send_response(200 if body else 404)
             self.send_header('Content-Type', 'image/png')
             self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'public, max-age=86400')
+            self.send_header('Cache-Control', 'no-store')
             self._cors()
             self.end_headers()
         else:
@@ -1519,7 +1520,7 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'image/png')
         self.send_header('Content-Length', str(len(body)))
-        self.send_header('Cache-Control', 'public, max-age=86400')
+        self.send_header('Cache-Control', 'no-store')
         self._cors()
         self.end_headers()
         try:
