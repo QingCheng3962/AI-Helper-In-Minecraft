@@ -26,24 +26,24 @@ def _make_skin(face_rgba=(200, 30, 30, 255), hat_rgba=(0, 0, 255, 128),
     for y in range(8, 16):
         for x in range(8, 16):
             put(x, y, face_rgba)
-    hat_y = 40 if height >= 64 else 8
+    # 头部外层（帽子/头发/饰品）的正面贴图固定从 (40,8) 开始（新版 64x64 与旧版 64x32 相同）
     if hat_pixel is None:
-        hat_pixel = (40, 40)
-    put(hat_pixel[0], hat_y + (hat_pixel[1] - hat_y), hat_rgba)
+        hat_pixel = (40, 8)
+    put(hat_pixel[0], hat_pixel[1], hat_rgba)
     return chat_heads._encode_png(w, h, bytes(px))
 
 
 class RenderHeadTests(unittest.TestCase):
     def test_face_and_hat_layer_composited(self):
         skin = _make_skin(face_rgba=(200, 30, 30, 255), hat_rgba=(0, 0, 255, 128),
-                          hat_pixel=(41, 41))
+                          hat_pixel=(41, 9))
         png = chat_heads.render_head(skin)
         self.assertTrue(png.startswith(b'\x89PNG\r\n\x1a\n'))
         w, h, px = chat_heads._decode_png(png)
         self.assertEqual((w, h), (32, 32))
         # 没被帽层覆盖的像素（放大 4 倍后的 (0,0) 区块）就是脸的颜色
         self.assertEqual(tuple(px[0:4]), (200, 30, 30, 255))
-        # 帽层像素 (41,41) → 脸内偏移 (1,1) → 放大后 (4,4) 开始
+        # 帽层像素 (41,9) → 脸内偏移 (1,1) → 放大后 (4,4) 开始
         i = (4 * 32 + 4) * 4
         r, g, b, a = px[i:i + 4]
         self.assertEqual(a, 255)
@@ -59,7 +59,7 @@ class RenderHeadTests(unittest.TestCase):
         self.assertEqual(tuple(px[0:4]), (10, 200, 10, 255))
 
     def test_legacy_64x32_skin_hat_offset(self):
-        # 旧版 64x32 皮肤没有 40,40 那一层，外层在 (40,8)
+        # 旧版 64x32 皮肤的外层同样在 (40,8)
         skin = _make_skin(face_rgba=(10, 10, 200, 255), hat_rgba=(250, 250, 0, 255),
                           height=32, hat_pixel=(40, 8))
         w, h, px = chat_heads._decode_png(chat_heads.render_head(skin))
