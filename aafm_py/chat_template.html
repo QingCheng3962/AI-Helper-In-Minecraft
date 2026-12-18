@@ -5,17 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>
-  /* 素雅 Wiki 风格：与 /wiki 使用百科、首页 / 保持同一套配色 */
+  /* 灰褐色纸面风格：与首页 /、/wiki 的版式同源，底色改成灰褐 */
   :root{
-    --page:#ffffff;
-    --text:#202122;
-    --muted:#54595d;
-    --link:#3366cc;
-    --link-visited:#795cb2;
-    --border:#a2a9b1;
-    --border-light:#c8ccd1;
-    --soft:#f8f9fa;
-    --soft-2:#eaecf0;
+    --page:#e2d8c8;
+    --paper:#f1ece2;
+    --paper-2:#eae3d5;
+    --paper-hover:#e0d7c4;
+    --row-line:#ddd4c3;
+    --text:#2b241c;
+    --muted:#655b4f;
+    --link:#2d5d93;
+    --link-visited:#6b4f8c;
+    --border:#9d917e;
+    --border-light:#c7bca8;
+    --soft:#ece5d8;
+    --soft-2:#ddd3c1;
     --mono:Consolas,"Cascadia Mono","Courier New",monospace;
   }
   *{box-sizing:border-box}
@@ -67,7 +71,7 @@
   /* ---------- 聊天记录列表 ---------- */
   .chat{
     display:flex; flex-direction:column;
-    background:var(--page);
+    background:var(--paper);
     border:1px solid var(--border-light);
     border-radius:2px;
     padding:4px 0;
@@ -80,11 +84,11 @@
     line-height:1.65;
     font-size:14px;
     overflow-wrap:anywhere;
-    border-bottom:1px solid #f0f2f4;
+    border-bottom:1px solid var(--row-line);
   }
   .msg:last-child{border-bottom:0}
-  .msg:nth-child(even){background:#fbfcfd}
-  .msg:hover{background:#f3f8ff}
+  .msg:nth-child(even){background:var(--paper-2)}
+  .msg:hover{background:var(--paper-hover)}
 
   .time{
     font-family:var(--mono);
@@ -93,10 +97,10 @@
   .name{
     font-weight:700; flex:0 0 auto; max-width:38%;
     overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
-    color:hsl(var(--h) 55% 36%);
+    color:hsl(var(--h) 52% 30%);
   }
   .name::after{content:":"; color:var(--muted); font-weight:400}
-  .msg.kind-server .name{color:#14866d}
+  .msg.kind-server .name{color:#0f6e5a}
   .avatar{
     width:18px; height:18px; border-radius:2px; flex:0 0 auto;
     align-self:center; object-fit:cover; image-rendering:pixelated;
@@ -108,9 +112,9 @@
     font-size:11px; line-height:1;
     padding:3px 7px; margin-right:2px;
     border-radius:2px;
-    color:hsl(var(--h) 45% 32%);
-    background:hsl(var(--h) 60% 50% / .10);
-    border:1px solid hsl(var(--h) 50% 50% / .28);
+    color:hsl(var(--h) 45% 27%);
+    background:hsl(var(--h) 60% 50% / .12);
+    border:1px solid hsl(var(--h) 50% 45% / .35);
     vertical-align:1px;
   }
   .text{color:var(--text); min-width:0; white-space:pre-wrap}

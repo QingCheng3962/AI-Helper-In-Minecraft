@@ -34,10 +34,12 @@ PHOTO_PREFIX = '/pic_http/'
 _CHAT_DATE_RE = re.compile(r'\d{4}-\d{2}-\d{2}\Z')
 
 try:  # 包内导入（正常情况）
+    from . import chat_heads
     from . import chat_studio
     from .chat_review import ChatPendingStore
     from .envfile import load_env_file
 except ImportError:  # 直接当脚本/单文件跑时
+    import chat_heads  # type: ignore
     import chat_studio  # type: ignore
     from chat_review import ChatPendingStore  # type: ignore
     from envfile import load_env_file  # type: ignore
@@ -476,30 +478,30 @@ class _PhotoHTTPServer(ThreadingHTTPServer):
 # 网页：/chat（聊天记录）与 /pic（QQ 图片）
 # ----------------------------------------------------------------------
 _CHAT_CSS = """
-:root{--page:#fff;--text:#202122;--muted:#54595d;--link:#3366cc;--border:#a2a9b1;--border-light:#c8ccd1;--soft:#f8f9fa;--mono:Consolas,"Cascadia Mono","Courier New",monospace}
+:root{--page:#e2d8c8;--paper:#f1ece2;--paper-2:#eae3d5;--paper-hover:#e0d7c4;--row-line:#ddd4c3;--text:#2b241c;--muted:#655b4f;--link:#2d5d93;--border:#9d917e;--border-light:#c7bca8;--soft:#ece5d8;--soft-2:#ddd3c1;--mono:Consolas,"Cascadia Mono","Courier New",monospace}
 *{box-sizing:border-box}html,body{margin:0;padding:0}
 body{min-height:100vh;background:var(--page);color:var(--text);font-family:"Segoe UI","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;font-size:14.5px;line-height:1.75}
 a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
 main{max-width:1000px;margin:0 auto;padding:0 20px 40px}
-header{position:sticky;top:0;z-index:9;padding:16px 20px 12px;margin:0 -20px 14px;background:#fff;border-bottom:1px solid var(--border-light)}
+header{position:sticky;top:0;z-index:9;padding:16px 20px 12px;margin:0 -20px 14px;background:var(--page);border-bottom:1px solid var(--border-light)}
 h1{margin:0;font-size:24px;font-weight:400;font-family:"Noto Serif SC","Songti SC",Georgia,"Times New Roman",serif}
 .sub{margin-top:6px;font-size:12.5px;color:var(--muted)}
 .tools{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
 .tools a{color:var(--link);background:var(--soft);text-decoration:none;font-size:12.5px;border:1px solid var(--border-light);padding:3px 10px;border-radius:2px}
-.tools a:hover{background:#eaf3ff;border-color:var(--link)}
-.tools .live{margin-left:auto;font-size:12px;color:#14866d}
-#list{display:flex;flex-direction:column;border:1px solid var(--border-light);border-radius:2px;background:#fff;padding:4px 0}
-.msg{display:flex;gap:9px;align-items:baseline;padding:4px 12px;line-height:1.65;font-size:14px;word-break:break-word;border-bottom:1px solid #f0f2f4}
+.tools a:hover{background:var(--soft-2);border-color:var(--link)}
+.tools .live{margin-left:auto;font-size:12px;color:#0f6e5a}
+#list{display:flex;flex-direction:column;border:1px solid var(--border-light);border-radius:2px;background:var(--paper);padding:4px 0}
+.msg{display:flex;gap:9px;align-items:baseline;padding:4px 12px;line-height:1.65;font-size:14px;word-break:break-word;border-bottom:1px solid var(--row-line)}
 .msg:last-child{border-bottom:0}
-.msg:nth-child(even){background:#fbfcfd}
-.msg:hover{background:#f3f8ff}
+.msg:nth-child(even){background:var(--paper-2)}
+.msg:hover{background:var(--paper-hover)}
 .time{font-family:var(--mono);font-size:11.5px;color:var(--muted);flex:0 0 auto}
-.who{color:#3366cc;font-weight:600;flex:0 0 auto;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.who{color:var(--link);font-weight:600;flex:0 0 auto;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .who::after{content:":";color:var(--muted);font-weight:400}
-.kind-server .who{color:#14866d}
+.kind-server .who{color:#0f6e5a}
 .text{white-space:pre-wrap;color:var(--text);min-width:0;overflow-wrap:anywhere}
 .foot{margin-top:18px;text-align:center;color:var(--muted);font-size:12.5px}
-.scroll-btn{position:fixed;right:18px;bottom:18px;display:none;background:#3366cc;color:#fff;border:0;border-radius:2px;padding:8px 14px;font-weight:600;cursor:pointer}
+.scroll-btn{position:fixed;right:18px;bottom:18px;display:none;background:var(--link);color:#f6f2ea;border:0;border-radius:2px;padding:8px 14px;font-weight:600;cursor:pointer}
 """
 _CHAT_JS = """
 (function(){
@@ -512,12 +514,22 @@ _CHAT_JS = """
     return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
   }
   function mcEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+  function mcFit(c){
+    var t=String(c||'');
+    if(!/^#[0-9a-f]{6}$/i.test(t)) return t;
+    var r=parseInt(t.slice(1,3),16),g=parseInt(t.slice(3,5),16),b=parseInt(t.slice(5,7),16);
+    var l=0.299*r+0.587*g+0.114*b;
+    if(l<=165) return t;
+    var k=100/l;
+    function h(x){var v=Math.round(x*k);return (v<16?'0':'')+v.toString(16);}
+    return '#'+h(r)+h(g)+h(b);
+  }
   function mcHtml(text){
     var colors={'0':'#000000','1':'#0000aa','2':'#00aa00','3':'#00aaaa','4':'#aa0000','5':'#aa00aa','6':'#ffaa00','7':'#aaaaaa','8':'#555555','9':'#5555ff','a':'#55ff55','b':'#55ffff','c':'#ff5555','d':'#ff55ff','e':'#ffff55','f':'#ffffff'};
     var color='',bold=false,italic=false,under=false,strike=false,out='',buf='';
     function style(){
       var s=[];
-      if(color)s.push('color:'+color);
+      if(color)s.push('color:'+mcFit(color));
       if(bold)s.push('font-weight:700');
       if(italic)s.push('font-style:italic');
       if(under)s.push('text-decoration:underline');
@@ -744,6 +756,29 @@ def _mc_color_name(code: str) -> str:
     return _MC_COLORS.get(token[1].lower(), '')
 
 
+def _mc_fit_color(color: str) -> str:
+    """把过亮的 MC 颜色压暗，保证在浅灰褐纸色上看得清。
+
+    服务器公告常用 &f（白）、&e（黄）、&a（亮绿）等颜色，直接画在白/浅色底上
+    会"看不见"；这里按亮度统一压到可读范围，深色保持不变（与 Mod 的 Chat Heads
+    一样只是把皮肤/文字按浅底重新适配，不改变颜色含义）。
+    """
+    c = str(color or '').lower()
+    if len(c) != 7 or not c.startswith('#'):
+        return c
+    try:
+        r = int(c[1:3], 16)
+        g = int(c[3:5], 16)
+        b = int(c[5:7], 16)
+    except ValueError:
+        return c
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    if luma <= 165:
+        return c
+    k = 100.0 / luma
+    return '#%02x%02x%02x' % (int(round(r * k)), int(round(g * k)), int(round(b * k)))
+
+
 def _mc_html(value) -> str:
     """把 Minecraft &/§ 颜色代码（含 &#rrggbb / &x&r...）还原成 HTML。"""
     import html as _html
@@ -757,7 +792,7 @@ def _mc_html(value) -> str:
             return
         styles = []
         if color:
-            styles.append('color:' + color)
+            styles.append('color:' + _mc_fit_color(color))
         if bold:
             styles.append('font-weight:700')
         if italic:
@@ -799,15 +834,24 @@ def _mc_html(value) -> str:
     return ''.join(out)
 
 
-_CHAT_AVATAR_DEFAULT_TEMPLATE = 'https://mc-heads.net/avatar/{player}/24'
-_CHAT_AVATARS = {'enabled': False, 'template': _CHAT_AVATAR_DEFAULT_TEMPLATE}
+_CHAT_AVATARS = {'enabled': False, 'template': '', 'skin_api': ''}
 
 
-def configure_chat_avatars(enabled: bool = False, template: str = '') -> None:
-    """聊天记录头像配置（v0.4.3：扩展功能 → 聊天头像）。``{player}`` 为占位符。"""
+def configure_chat_avatars(enabled: bool = False, template: str = '',
+                           skin_api: str = '') -> None:
+    """聊天记录头像配置（扩展功能 → 聊天记录玩家头像）。
+
+    ``template`` 为空 = 内置绘制（Chat Heads 方式：从玩家皮肤裁脸 + 叠外层，
+    走 ``/chat/avatar/<玩家名>.png``）；填了地址模板（含 ``{player}``）才用外部图。
+    ``skin_api`` 为空 = 默认皮肤站（LittleSkin）。
+    """
     _CHAT_AVATARS['enabled'] = bool(enabled)
-    t = str(template or '').strip()
-    _CHAT_AVATARS['template'] = t or _CHAT_AVATAR_DEFAULT_TEMPLATE
+    _CHAT_AVATARS['template'] = str(template or '').strip()
+    _CHAT_AVATARS['skin_api'] = str(skin_api or '').strip()
+    try:
+        chat_heads.configure(_CHAT_AVATARS['skin_api'])
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def chat_avatar_url(name: str) -> str:
@@ -817,11 +861,13 @@ def chat_avatar_url(name: str) -> str:
     n = str(name or '').strip()
     if not re.fullmatch(r'[A-Za-z0-9_]{1,16}', n):
         return ''
-    tmpl = str(_CHAT_AVATARS.get('template') or _CHAT_AVATAR_DEFAULT_TEMPLATE)
-    try:
-        return tmpl.replace('{player}', urllib.parse.quote(n)).replace('{size}', '24')
-    except Exception:  # noqa: BLE001
-        return ''
+    tmpl = str(_CHAT_AVATARS.get('template') or '').strip()
+    if tmpl:
+        try:
+            return tmpl.replace('{player}', urllib.parse.quote(n)).replace('{size}', '24')
+        except Exception:  # noqa: BLE001
+            return ''
+    return '/chat/avatar/' + urllib.parse.quote(n) + '.png'
 
 
 def _chat_msg_html(m) -> str:
@@ -875,31 +921,31 @@ def _chat_upload_dialog(date: str = '', max_kb: int = 2048) -> str:
   </div>
 </div>
 <style>
-.up-mask{position:fixed;inset:0;z-index:50;background:rgba(32,33,34,.32);display:flex;
+.up-mask{position:fixed;inset:0;z-index:50;background:rgba(43,36,28,.38);display:flex;
   align-items:center;justify-content:center;padding:20px}
 .up-mask[hidden]{display:none}
-.up-box{width:100%;max-width:520px;background:#fff;border:1px solid var(--border);
-  border-radius:2px;padding:18px 20px;box-shadow:0 12px 32px rgba(0,0,0,.18)}
+.up-box{width:100%;max-width:520px;background:var(--paper);border:1px solid var(--border);
+  border-radius:2px;padding:18px 20px;box-shadow:0 12px 32px rgba(43,36,28,.24);color:var(--text)}
 .up-box h3{margin:0 0 8px;font-size:17px;font-weight:600}
 .up-tip{margin:0 0 14px;font-size:12.5px;line-height:1.7;color:var(--muted)}
-.up-tip code{background:var(--soft);border:1px solid var(--border-light);
+.up-tip code{background:var(--paper-2);border:1px solid var(--border-light);
   padding:0 4px;border-radius:2px;font-family:var(--mono);font-size:12px}
 .up-box input[type=file]{width:100%;font-size:12.5px;color:var(--text);
-  background:var(--soft);border:1px solid var(--border-light);border-radius:2px;padding:7px 9px}
+  background:var(--paper-2);border:1px solid var(--border-light);border-radius:2px;padding:7px 9px}
 .up-check{display:flex;gap:7px;align-items:flex-start;margin-top:11px;font-size:12.5px;
   color:var(--muted);line-height:1.5;cursor:pointer}
-.up-check input{margin-top:3px;accent-color:#3366cc}
+.up-check input{margin-top:3px;accent-color:#2d5d93}
 .up-row{display:flex;gap:10px;margin-top:14px}
 .up-cancel{background:var(--soft);border:1px solid var(--border-light);color:var(--text);
   border-radius:2px;padding:5px 14px;font-size:13px;cursor:pointer;font-family:inherit}
 .up-cancel:hover{border-color:var(--border)}
 .up-msg{margin:12px 0 0;font-size:12.5px;color:var(--muted);min-height:18px}
-.up-msg.bad{color:#b32424}
-.up-msg.good{color:#14866d}
+.up-msg.bad{color:#a01e1e}
+.up-msg.good{color:#0f6e5a}
 .upload-btn{background:var(--soft);border:1px solid var(--border-light);
   color:var(--link);border-radius:2px;padding:3px 10px;font-size:12px;cursor:pointer;
   font-family:inherit;line-height:1.5;text-decoration:none;display:inline-block}
-.upload-btn:hover{background:#eaf3ff;border-color:var(--link);text-decoration:none}
+.upload-btn:hover{background:var(--soft-2);border-color:var(--link);text-decoration:none}
 #chatUpSend{font-size:13px;padding:6px 16px}
 </style>
 <script>(function(){
@@ -963,16 +1009,16 @@ def build_chat_index_html(days, title='服务器聊天记录', upload: bool = Fa
                 + upload_btn + '</div>'
                 '<div class="days">' + ''.join(rows) + '</div>'
                 '<style>.download-all{margin:8px 0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
-                '.download-all a{color:#3366cc;text-decoration:none;background:var(--soft);'
+                '.download-all a{color:var(--link);text-decoration:none;background:var(--soft);'
                 'font-size:12.5px;border:1px solid var(--border-light);padding:3px 10px;border-radius:2px}'
-                '.download-all a:hover{background:#eaf3ff;border-color:var(--link)}</style>'
+                '.download-all a:hover{background:var(--soft-2);border-color:var(--link)}</style>'
                 '<style>.days{display:flex;flex-direction:column;border:1px solid var(--border-light);'
-                'border-radius:2px;margin-top:8px;background:#fff}'
+                'border-radius:2px;margin-top:8px;background:var(--paper)}'
                 '.day{display:flex;align-items:center;gap:14px;text-decoration:none;'
-                'color:var(--text);padding:9px 14px;border-bottom:1px solid #eef0f2}'
+                'color:var(--text);padding:9px 14px;border-bottom:1px solid var(--row-line)}'
                 '.day:last-child{border-bottom:0}'
-                '.day:hover{background:#f3f8ff;text-decoration:none}'
-                '.day .d{font-size:15px;font-weight:600;color:#3366cc;font-family:var(--mono)}'
+                '.day:hover{background:var(--paper-hover);text-decoration:none}'
+                '.day .d{font-size:15px;font-weight:600;color:var(--link);font-family:var(--mono)}'
                 '.day .n{margin-left:auto;color:var(--muted);font-size:13px}'
                 '.day .arrow{color:var(--muted);font-size:18px}'
                 '.empty{color:var(--muted);text-align:center;padding:40px 12px;'
@@ -1013,10 +1059,10 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
            '%s'
            '<a href="/chat">返回日期列表</a></div>'
            '<style>.download-bar{display:flex;gap:8px;margin:2px 10px 8px;align-items:center;flex-wrap:wrap}'
-           '.download-bar a{color:#3366cc;text-decoration:none;font-size:12.5px;'
+           '.download-bar a{color:var(--link);text-decoration:none;font-size:12.5px;'
            'border:1px solid var(--border-light);background:var(--soft);padding:3px 10px;border-radius:2px}'
-           '.download-bar a:hover{background:#eaf3ff;border-color:var(--link);text-decoration:none}'
-           '.download-bar .upload-btn{color:#3366cc;background:var(--soft)}</style>'
+           '.download-bar a:hover{background:var(--soft-2);border-color:var(--link);text-decoration:none}'
+           '.download-bar .upload-btn{color:var(--link);background:var(--soft)}</style>'
            % (_chat_esc(date), _chat_upload_button() if upload else ''))
     if msgs:
         body = [bar] + [_chat_msg_html(m) for m in msgs]
@@ -1037,7 +1083,8 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
                  'function mcEsc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");}'
                  'function mcHtml(text){var colors={"0":"#000000","1":"#0000aa","2":"#00aa00","3":"#00aaaa","4":"#aa0000","5":"#aa00aa","6":"#ffaa00","7":"#aaaaaa","8":"#555555","9":"#5555ff","a":"#55ff55","b":"#55ffff","c":"#ff5555","d":"#ff55ff","e":"#ffff55","f":"#ffffff"};'
                  'var color="",bold=false,italic=false,under=false,strike=false,out="",buf="";'
-                 'function style(){var s=[];if(color)s.push("color:"+color);if(bold)s.push("font-weight:700");if(italic)s.push("font-style:italic");if(under)s.push("text-decoration:underline");if(strike)s.push("text-decoration:line-through");return s.join(";");}'
+                 'function fit(c){var t=String(c||"");if(!/^#[0-9a-f]{6}$/i.test(t))return t;var r=parseInt(t.slice(1,3),16),g=parseInt(t.slice(3,5),16),b=parseInt(t.slice(5,7),16);var l=0.299*r+0.587*g+0.114*b;if(l<=165)return t;var k=100/l;function h(x){var v=Math.round(x*k);return (v<16?"0":"")+v.toString(16);}return "#"+h(r)+h(g)+h(b);}'
+                 'function style(){var s=[];if(color)s.push("color:"+fit(color));if(bold)s.push("font-weight:700");if(italic)s.push("font-style:italic");if(under)s.push("text-decoration:underline");if(strike)s.push("text-decoration:line-through");return s.join(";");}'
                  'function flush(){if(!buf)return;var st=style();var q=String.fromCharCode(34);out+=st?("<span style="+q+st+q+">"+mcEsc(buf)+"</span>"):mcEsc(buf);buf="";}'
                  'var re=/[&\\u00a7]#[0-9a-f]{6}|[&\\u00a7]x(?:[&\\u00a7]?[0-9a-f]){6}|[&\\u00a7][0-9a-fk-or]/gi,m,last=0;while((m=re.exec(text))){buf+=text.slice(last,m.index);flush();var token=m[0],c=token.charAt(1).toLowerCase();if(token.charAt(1)==="#"){color="#"+token.slice(2).toLowerCase();bold=italic=under=strike=false;}else if(c==="x"){var hx=token.slice(2).replace(/[^0-9a-f]/gi,"");if(hx.length>=6){color="#"+hx.slice(0,6).toLowerCase();bold=italic=under=strike=false;}}else if(colors[c]){color=colors[c];bold=italic=under=strike=false;}else if(c==="l")bold=true;else if(c==="o")italic=true;else if(c==="n")under=true;else if(c==="m")strike=true;else if(c==="r"){color="";bold=italic=under=strike=false;}last=re.lastIndex;}buf+=text.slice(last);flush();return out;}'
                  'function add(m){var el=document.createElement("div");el.className="msg kind-"+(m.kind||"player");'
@@ -1047,7 +1094,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
                  'if(av&&av.enabled&&m.kind!=="server"&&/^[A-Za-z0-9_]{1,16}$/.test(String(m.player||""))){'
                  'var im=document.createElement("img");im.className="avatar";im.alt="";im.loading="lazy";'
                  'im.setAttribute("referrerpolicy","no-referrer");'
-                 'im.src=String(av.template||"").replace("{player}",encodeURIComponent(m.player)).replace("{size}","24");'
+                 'im.src=(av.template?String(av.template).replace("{player}",encodeURIComponent(m.player)).replace("{size}","24"):("/chat/avatar/"+encodeURIComponent(m.player)+".png"));'
                  'im.onerror=function(){this.style.visibility="hidden";};el.appendChild(im);}'
                  'var a=document.createElement("span");a.className="time";a.textContent=fmt(m.t);el.appendChild(a);'
                  'if(m.tag){var b=document.createElement("span");b.className="tag";b.textContent=m.tag;el.appendChild(b);}'
@@ -1063,8 +1110,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
                  '.catch(function(){}).then(function(){busy=false;setTimeout(poll,3000);});}poll();})();</script>'
                  % (_json.dumps(date), last_id,
                     _json.dumps({'enabled': bool(_CHAT_AVATARS.get('enabled')),
-                                 'template': str(_CHAT_AVATARS.get('template')
-                                                 or _CHAT_AVATAR_DEFAULT_TEMPLATE)}),
+                                 'template': str(_CHAT_AVATARS.get('template') or '')}),
                     last_id))
     else:
         extra = ''
@@ -1290,6 +1336,14 @@ class _PhotoHandler(BaseHTTPRequestHandler):
             self.send_header('Content-Length', str(len(body)))
             self._cors()
             self.end_headers()
+        elif path.startswith('/chat/avatar/') and path.endswith('.png'):
+            body = self._chat_avatar_body(path[len('/chat/avatar/'):-4])
+            self.send_response(200 if body else 404)
+            self.send_header('Content-Type', 'image/png')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'public, max-age=86400')
+            self._cors()
+            self.end_headers()
         else:
             self.send_error(404, 'Not Found')
 
@@ -1335,6 +1389,9 @@ class _PhotoHandler(BaseHTTPRequestHandler):
             return
         if path == '/chat/data':
             self._serve_chat_data()
+            return
+        if path.startswith('/chat/avatar/') and path.endswith('.png'):
+            self._serve_chat_avatar(path[len('/chat/avatar/'):-4])
             return
         if path.startswith('/chat/') and path.count('/') == 2:
             self._serve_chat_day(path[len('/chat/'):])
@@ -1439,6 +1496,36 @@ class _PhotoHandler(BaseHTTPRequestHandler):
         self._send_bytes(build_chat_day_html(date, messages, title, upload=upload,
                                              upload_max_kb=max_bytes // 1024),
                          'text/html; charset=utf-8')
+
+    def _chat_avatar_body(self, raw_name: str) -> bytes:
+        """玩家头像 PNG；名字不合法返回空（→ 404）。"""
+        name = urllib.parse.unquote(str(raw_name or ''))
+        if not re.fullmatch(r'[A-Za-z0-9_]{1,16}', name):
+            return b''
+        try:
+            return chat_heads.avatar_bytes(name)
+        except Exception:  # noqa: BLE001
+            try:
+                return chat_heads.default_head_png()
+            except Exception:  # noqa: BLE001
+                return b''
+
+    def _serve_chat_avatar(self, raw_name: str):
+        """聊天记录头像：像 Chat Heads 那样从玩家皮肤裁脸（查不到给默认头像）。"""
+        body = self._chat_avatar_body(raw_name)
+        if not body:
+            self.send_error(404, 'Not Found')
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'image/png')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'public, max-age=86400')
+        self._cors()
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
 
     def _serve_chat_download(self, date: str = ''):
         title = str(getattr(self.photo, 'chat_title', '') or '服务器聊天记录')

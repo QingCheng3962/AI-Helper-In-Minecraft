@@ -1123,7 +1123,8 @@ class Controller:
             from .photo_server import configure_chat_avatars
             configure_chat_avatars(
                 self.config.features.enabled('chat_heads'),
-                str(self.config.features.param('chat_heads', 'url_template', '') or ''))
+                str(self.config.features.param('chat_heads', 'url_template', '') or ''),
+                str(self.config.features.param('chat_heads', 'skin_api', '') or ''))
         except Exception:  # noqa: BLE001
             pass
 

@@ -55,6 +55,7 @@ class FeatureDef:
     desc: str = ''
     params: Tuple[FeatureParam, ...] = ()
     chat: str = ''             # 聊天命令示例（纯 GUI 功能留空）
+    default_enabled: bool = False  # 没保存过配置时的默认开关
 
 
 def _p(key: str, label: str, kind: str = 'str', default: Any = '',
@@ -182,10 +183,17 @@ FEATURES: Tuple[FeatureDef, ...] = (
     # ------------------------------------------------------------------
     FeatureDef(
         id='chat_heads', group='聊天记录', name='聊天记录玩家头像',
-        desc='在聊天记录网页（/chat）每条玩家消息前显示玩家头像；{player} 会替换成玩家名。',
+        desc='像 Chat Heads mod 那样，在聊天记录网页（/chat）每条玩家消息前显示玩家的头：'
+             '用玩家名去皮肤站查皮肤，裁 8×8 的脸并叠上帽子/外层；'
+             '查不到皮肤的玩家显示默认头像。默认开启。',
+        default_enabled=True,
         params=(
-            _p('url_template', '头像地址模板', 'str',
-               'https://mc-heads.net/avatar/{player}/24'),
+            _p('skin_api', '皮肤站 API（Yggdrasil）', 'str',
+               'https://littleskin.cn/api/yggdrasil',
+               hint='按玩家名查皮肤的皮肤站 API 根地址（LittleSkin 等 Yggdrasil 兼容站）'),
+            _p('url_template', '外部头像地址模板（留空=内置裁皮肤）', 'str', '',
+               hint='留空就按 Chat Heads 方式用玩家皮肤裁脸；填了则改用外部地址，'
+                    '{player} 为玩家名、{size} 为尺寸'),
         ),
     ),
     # ------------------------------------------------------------------
@@ -366,7 +374,7 @@ def defaults(fid: str) -> Dict[str, Any]:
     f = feature_by_id(fid)
     if f is None:
         return {'enabled': False}
-    out: Dict[str, Any] = {'enabled': False}
+    out: Dict[str, Any] = {'enabled': bool(f.default_enabled)}
     for p in f.params:
         out[p.key] = p.default
     return out
@@ -449,7 +457,10 @@ class FeaturesConfig:
 
     def enabled(self, fid: str) -> bool:
         raw = self.values.get(fid) if isinstance(self.values, dict) else None
-        return bool(raw.get('enabled')) if isinstance(raw, dict) else False
+        if isinstance(raw, dict):
+            return bool(raw.get('enabled'))
+        f = feature_by_id(fid)
+        return bool(f.default_enabled) if f is not None else False
 
     def param(self, fid: str, key: str, default: Any = None) -> Any:
         f = feature_by_id(fid)
@@ -521,7 +532,8 @@ class FeaturesConfig:
         for f in FEATURES:
             raw = raw_all.get(f.id)
             raw = raw if isinstance(raw, dict) else {}
-            cur: Dict[str, Any] = {'enabled': bool(raw.get('enabled'))}
+            cur: Dict[str, Any] = {
+                'enabled': bool(raw.get('enabled', f.default_enabled))}
             for p in f.params:
                 cur[p.key] = _coerce_param(p, raw.get(p.key, p.default))
             out[f.id] = cur
