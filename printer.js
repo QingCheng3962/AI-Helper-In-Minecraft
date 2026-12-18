@@ -565,10 +565,25 @@ class Printer {
       return;
     }
     // 先用一个实心方块把流体挤掉，再把它挖开 → 留下空气
-    const res = await this._placeAt(pos, blockName || 'stone');
+    const fillName = blockName || 'stone';
+    let res = await this._placeAt(pos, fillName);
+    let missReason = '';
+    if (!res.ok && res.missing) {
+      // 缺挤流体的方块：也去容器里拿
+      const f = await this._fetchMaterial(fillName, 1);
+      missReason = f.reason || '';
+      if (f.got > 0 && !this.stopped && await this._reachTarget(pos)) {
+        res = await this._placeAt(pos, fillName);
+        if (!res.ok && res.missing) missReason = res.reason || missReason;
+      }
+    }
     if (!res.ok) {
-      if (res.missing) stats.missing += 1;
-      else await this._fail(pos, b2.name, res.reason || '排流体失败');
+      if (res.missing) {
+        stats.missing += 1;
+        await this._askSkipOrStop(pos, b2.name, missReason || ('背包里没有 ' + blockName));
+      } else {
+        await this._fail(pos, b2.name, res.reason || '排流体失败');
+      }
       return;
     }
     await sleep(150);
