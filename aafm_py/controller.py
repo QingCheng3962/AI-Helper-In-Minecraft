@@ -37,6 +37,10 @@ NAPCAT_LAUNCHER = os.path.join(NAPCAT_INNER_DIR, 'launcher-win10.bat')
 NAPCAT_CACHE_DIR = os.path.join(NAPCAT_INNER_DIR, 'cache')
 NAPCAT_CONFIG_DIR = os.path.join(NAPCAT_INNER_DIR, 'config')
 QQ_ACCOUNTS_FILE = os.path.join(BASE_DIR, 'qq_accounts.json')
+QQ_BINDINGS_FILE = os.path.join(BASE_DIR, 'qq_bindings.json')
+QQ_POINTS_FILE = os.path.join(BASE_DIR, 'qq_points.json')
+# QQ 群内绑定游戏账号规则（v0.4.4）：冷却 / 积分 / 文案都在杂项配置 misc.qqBind* 里
+QQ_GAME_ID_RE = re.compile(r'^[A-Za-z0-9_]{1,16}$')
 
 # Phrases that indicate the LittleSkin / yggdrasil session became invalid and a
 # fresh login is needed. Matched (case-insensitively) against engine errors and
@@ -2085,10 +2089,21 @@ class Controller:
 
     def _qq_usage(self) -> str:
         t = self._qq_tool_trigger()
-        return ('群内工具命令：\n'
-                f'{t}在线玩家\n'
-                f'{t}视频\n'
-                f'{t}音乐 歌名')
+        lines = [f'群内工具命令（发 {t}帮助菜单 随时再看）：',
+                 f'{t}在线玩家',
+                 f'{t}视频',
+                 f'{t}音乐 歌名']
+        cfg = self._misc()
+        if cfg.qqBindEnabled:
+            lines += [
+                f'{t}绑定游戏账号 <游戏ID>',
+                f'{t}换绑游戏账号 <新游戏ID>（绑定满 {cfg.qqBindChangeCooldownMinutes} 分钟才可换）',
+                f'{t}解绑游戏账号（解绑后 {cfg.qqBindUnbindCooldownMinutes} 分钟内不能再绑定）',
+                f'{t}签到（群签到，奖励发到游戏内 + 送活跃积分）',
+                f'{t}积分（查询活跃积分；{cfg.qqPointExchangeRate} 积分 = 1 游戏币）',
+                f'{t}兑换 <积分数量>（兑换成游戏币）',
+            ]
+        return '\n'.join(lines)
 
     def _qq_send_text(self, group_id: str, text: str, limit: int = 1500) -> None:
         """把长文本按行/长度切成几条 QQ 消息发出去。"""
@@ -2125,7 +2140,8 @@ class Controller:
         # 任何以工具前缀开头的消息都消费掉，避免落到 MC 里触发 AI 对话。
         if not group_id:
             return True
-        if not rest or low in ('帮助', 'help', '?', '？', '用法', '说明'):
+        if (not rest or low in ('帮助', '帮助菜单', '菜单', '菜单命令', '命令', '命令列表',
+                                'help', 'help menu', '?', '？', '用法', '说明')):
             self._qq_send_text(group_id, self._qq_usage())
             return True
         if (low in ('在线玩家', '在线人数', '玩家', '在线', '谁在线', 'players', 'list')
@@ -2148,12 +2164,424 @@ class Controller:
                     threading.Thread(target=self._qq_music_worker,
                                      args=(group_id, query), daemon=True).start()
                 return True
+        if self._handle_qq_account_command(group_id, ev, rest, low):
+            return True
         if getattr(self.config.qq, 'forwardRequireToolTrigger', False):
             # 开了「必须带工具提示词」时，未知内容不当作工具命令消费，
             # 让它带着提示词转发到 MC。
             return False
         self._qq_send_text(group_id, '不认识的工具命令。\n' + self._qq_usage())
         return True
+
+    # ------------------------------------------------------------------
+    # QQ 群内绑定游戏账号 / 群签到 / 活跃积分（v0.4.4）
+    # ------------------------------------------------------------------
+    def _qq_bindings_table(self) -> 'storage.JsonTable':
+        return storage.JsonTable(QQ_BINDINGS_FILE, 'qq_bindings')
+
+    def _qq_points_table(self) -> 'storage.JsonTable':
+        return storage.JsonTable(QQ_POINTS_FILE, 'qq_points')
+
+    @staticmethod
+    def _qq_fmt(template: Any, **kw: Any) -> str:
+        text = str(template or '')
+        for key, val in kw.items():
+            text = text.replace('{' + key + '}', str(val))
+        return text
+
+    def _qq_binding_get(self, qq_id: str) -> Dict[str, Any]:
+        try:
+            rec = self._qq_bindings_table().get(str(qq_id))
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': f'[QQ绑定] 读取绑定记录失败：{exc}'})
+            return {}
+        return rec if isinstance(rec, dict) else {}
+
+    def _qq_binding_save(self, qq_id: str, rec: Dict[str, Any]) -> bool:
+        try:
+            self._qq_bindings_table().set(str(qq_id), rec)
+            return True
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': f'[QQ绑定] 保存绑定记录失败：{exc}'})
+            return False
+
+    @staticmethod
+    def _qq_points_key(player: str) -> str:
+        return str(player or '').strip().lower()
+
+    def _qq_points_get(self, player: str) -> int:
+        key = self._qq_points_key(player)
+        if not key:
+            return 0
+        try:
+            rec = self._qq_points_table().get(key)
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': f'[QQ积分] 读取积分失败：{exc}'})
+            return 0
+        try:
+            return max(0, int((rec or {}).get('points') or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    def _qq_points_set(self, player: str, points: int) -> bool:
+        key = self._qq_points_key(player)
+        if not key:
+            return False
+        value = max(0, int(points))
+        try:
+            self._qq_points_table().set(key, {'player': str(player).strip(),
+                                              'points': value})
+            return True
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': f'[QQ积分] 保存积分失败：{exc}'})
+            return False
+
+    def _qq_points_add(self, player: str, delta: int) -> Optional[int]:
+        cur = self._qq_points_get(player)
+        new_total = max(0, cur + int(delta))
+        return new_total if self._qq_points_set(player, new_total) else None
+
+    @staticmethod
+    def _fmt_wait(seconds: float) -> str:
+        s = max(0, int(float(seconds) + 0.999))
+        if s >= 3600:
+            h, rem = divmod(s, 3600)
+            m = rem // 60
+            return f'{h} 小时 {m} 分钟' if m else f'{h} 小时'
+        if s >= 60:
+            m, rem = divmod(s, 60)
+            return f'{m} 分 {rem} 秒' if rem else f'{m} 分钟'
+        return f'{s} 秒'
+
+    def _qq_binding_owner(self, game_id: str, exclude_qq: str = '') -> Optional[str]:
+        """返回已绑定该游戏账号的其他 QQ 号（无则 None）。"""
+        want = str(game_id or '').strip().lower()
+        if not want:
+            return None
+        try:
+            rows = self._qq_bindings_table().load_all()
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': f'[QQ绑定] 读取绑定列表失败：{exc}'})
+            return None
+        for qq, rec in rows.items():
+            if str(qq) == str(exclude_qq) or not isinstance(rec, dict):
+                continue
+            gid = str(rec.get('game_id') or '').strip()
+            if gid and gid.lower() == want:
+                return str(qq)
+        return None
+
+    def _qq_bind_vars(self, cfg, **extra: Any) -> Dict[str, Any]:
+        out = {
+            'trigger': self._qq_tool_trigger(),
+            'unbind_minutes': int(cfg.qqBindUnbindCooldownMinutes),
+            'change_minutes': int(cfg.qqBindChangeCooldownMinutes),
+            'rate': int(cfg.qqPointExchangeRate),
+        }
+        out.update(extra)
+        return out
+
+    @staticmethod
+    def _qq_sender_id(ev: Dict[str, Any]) -> str:
+        return str(ev.get('senderId') or ev.get('userId') or '').strip()
+
+    def _qq_account_gate(self, group_id: str, ev: Dict[str, Any]):
+        """账号类命令公共检查：功能开关 + QQ 号；通过返回 (cfg, qq_id, sender)。"""
+        cfg = self._misc()
+        if not cfg.qqBindEnabled:
+            self._qq_send_text(group_id, self._qq_fmt(cfg.qqBindOffText,
+                                                      trigger=self._qq_tool_trigger()))
+            return None
+        qq_id = self._qq_sender_id(ev)
+        if not qq_id:
+            self._qq_send_text(group_id, '识别不到你的 QQ 号，请确认 QQ 引擎已更新并重启后再试。')
+            return None
+        return cfg, qq_id, str(ev.get('sender') or '').strip()
+
+    def _handle_qq_account_command(self, group_id: str, ev: Dict[str, Any],
+                                   rest: str, low: str) -> bool:
+        """QQ 群内游戏账号绑定 / 解绑 / 换绑 / 签到 / 积分 / 兑换；返回 True 表示已消费。"""
+        if low in ('签到', '打卡', 'checkin', 'check-in', '每日签到'):
+            self._qq_checkin_command(group_id, ev)
+            return True
+        if low in ('积分', '查询积分', '我的积分', '活跃积分', '积分查询', 'points'):
+            self._qq_points_command(group_id, ev)
+            return True
+        m = re.match(r'^(?:积分)?兑换(?:积分|金币|游戏币)?\s*(.*)$', rest, re.DOTALL)
+        if m:
+            self._qq_exchange_command(group_id, ev, m.group(1))
+            return True
+        m = re.match(r'^换绑(?:\s*(?:游戏账号|账号))?\s*(.*)$', rest, re.DOTALL)
+        if m:
+            self._qq_change_bind_command(group_id, ev, m.group(1))
+            return True
+        if re.match(r'^解绑(?:\s*(?:游戏账号|账号))?\s*$', rest):
+            self._qq_unbind_command(group_id, ev)
+            return True
+        m = re.match(r'^绑定(?:\s*(?:游戏账号|账号))?\s*(.*)$', rest, re.DOTALL)
+        if m:
+            self._qq_bind_command(group_id, ev, m.group(1))
+            return True
+        if re.match(r'^(绑定|解绑|换绑|兑换)', rest):
+            t = self._qq_tool_trigger()
+            self._qq_send_text(group_id, '账号 / 积分命令用法：\n'
+                                         f'{t}绑定游戏账号 <游戏ID>\n'
+                                         f'{t}换绑游戏账号 <新游戏ID>\n'
+                                         f'{t}解绑游戏账号\n'
+                                         f'{t}签到\n'
+                                         f'{t}积分\n'
+                                         f'{t}兑换 <积分数量>')
+            return True
+        return False
+
+    def _qq_bind_command(self, group_id: str, ev: Dict[str, Any], game_id: str) -> None:
+        gate = self._qq_account_gate(group_id, ev)
+        if gate is None:
+            return
+        cfg, qq_id, sender = gate
+        trigger = self._qq_tool_trigger()
+        gid = str(game_id or '').strip()
+        if not gid:
+            self._qq_send_text(group_id, f'用法：{trigger}绑定游戏账号 <游戏ID>')
+            return
+        if not QQ_GAME_ID_RE.match(gid):
+            self._qq_send_text(group_id, '游戏 ID 格式不对：只能填 1~16 位字母、数字或下划线。')
+            return
+        now = time.time()
+        rec = self._qq_binding_get(qq_id)
+        cur = str(rec.get('game_id') or '').strip()
+        if cur:
+            self._qq_send_text(group_id, f'你已绑定游戏账号 {cur}。\n'
+                                         f'换绑：{trigger}换绑游戏账号 <新游戏ID>'
+                                         f'（需绑定满 {int(cfg.qqBindChangeCooldownMinutes)} 分钟）\n'
+                                         f'解绑：{trigger}解绑游戏账号')
+            return
+        unbind_cool = max(0, int(cfg.qqBindUnbindCooldownMinutes)) * 60
+        unbound_at = float(rec.get('unbound_at') or 0)
+        if unbind_cool and unbound_at and now - unbound_at < unbind_cool:
+            wait = unbind_cool - (now - unbound_at)
+            self._qq_send_text(group_id, f'解绑后需要冷却 {int(cfg.qqBindUnbindCooldownMinutes)} '
+                                         f'分钟才能绑定新的游戏账号，还剩 {self._fmt_wait(wait)}。')
+            return
+        owner = self._qq_binding_owner(gid, exclude_qq=qq_id)
+        if owner:
+            self._qq_send_text(group_id, f'游戏账号 {gid} 已被其他 QQ 绑定，不能重复绑定。')
+            return
+        if not self._qq_binding_save(qq_id, {
+                'game_id': gid, 'bound_at': now, 'unbound_at': 0.0, 'nick': sender}):
+            self._qq_send_text(group_id, '绑定失败：保存记录出错，请稍后再试。')
+            return
+        self._qq_send_text(group_id, self._qq_fmt(
+            cfg.qqBindSuccessText, **self._qq_bind_vars(cfg, qq=qq_id, player=gid)))
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[QQ绑定] {sender}({qq_id}) 绑定游戏账号 {gid}'})
+
+    def _qq_unbind_command(self, group_id: str, ev: Dict[str, Any]) -> None:
+        gate = self._qq_account_gate(group_id, ev)
+        if gate is None:
+            return
+        cfg, qq_id, sender = gate
+        trigger = self._qq_tool_trigger()
+        rec = self._qq_binding_get(qq_id)
+        cur = str(rec.get('game_id') or '').strip()
+        if not cur:
+            self._qq_send_text(group_id, f'你当前没有绑定游戏账号。绑定请发送 {trigger}绑定游戏账号 <游戏ID>')
+            return
+        rec.update({'game_id': '', 'bound_at': 0.0, 'unbound_at': time.time(),
+                    'nick': sender})
+        if not self._qq_binding_save(qq_id, rec):
+            self._qq_send_text(group_id, '解绑失败：保存记录出错，请稍后再试。')
+            return
+        self._qq_send_text(group_id, self._qq_fmt(
+            cfg.qqUnbindSuccessText, **self._qq_bind_vars(cfg, qq=qq_id, player=cur)))
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[QQ绑定] {sender}({qq_id}) 解绑游戏账号 {cur}'})
+
+    def _qq_change_bind_command(self, group_id: str, ev: Dict[str, Any],
+                                game_id: str) -> None:
+        gate = self._qq_account_gate(group_id, ev)
+        if gate is None:
+            return
+        cfg, qq_id, sender = gate
+        trigger = self._qq_tool_trigger()
+        gid = str(game_id or '').strip()
+        if not gid:
+            self._qq_send_text(group_id, f'用法：{trigger}换绑游戏账号 <新游戏ID>')
+            return
+        if not QQ_GAME_ID_RE.match(gid):
+            self._qq_send_text(group_id, '游戏 ID 格式不对：只能填 1~16 位字母、数字或下划线。')
+            return
+        rec = self._qq_binding_get(qq_id)
+        cur = str(rec.get('game_id') or '').strip()
+        if not cur:
+            self._qq_send_text(group_id, self._qq_fmt(
+                cfg.qqNotBoundText, **self._qq_bind_vars(cfg)))
+            return
+        now = time.time()
+        change_cool = max(0, int(cfg.qqBindChangeCooldownMinutes)) * 60
+        bound_at = float(rec.get('bound_at') or 0)
+        elapsed = (now - bound_at) if bound_at else change_cool
+        if change_cool and elapsed < change_cool:
+            wait = change_cool - elapsed
+            self._qq_send_text(group_id, f'绑定满 {int(cfg.qqBindChangeCooldownMinutes)} 分钟才能换绑'
+                                         f'（每 {int(cfg.qqBindChangeCooldownMinutes)} 分钟可换一次），'
+                                         f'还需等待 {self._fmt_wait(wait)}。')
+            return
+        if gid.lower() == cur.lower():
+            self._qq_send_text(group_id, '新游戏账号与当前绑定的相同，无需换绑。')
+            return
+        owner = self._qq_binding_owner(gid, exclude_qq=qq_id)
+        if owner:
+            self._qq_send_text(group_id, f'游戏账号 {gid} 已被其他 QQ 绑定，不能换绑到该账号。')
+            return
+        rec.update({'game_id': gid, 'bound_at': now, 'unbound_at': 0.0, 'nick': sender})
+        if not self._qq_binding_save(qq_id, rec):
+            self._qq_send_text(group_id, '换绑失败：保存记录出错，请稍后再试。')
+            return
+        self._qq_send_text(group_id, self._qq_fmt(
+            cfg.qqChangeSuccessText, **self._qq_bind_vars(cfg, qq=qq_id, old=cur, player=gid)))
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[QQ绑定] {sender}({qq_id}) 换绑游戏账号 {cur} → {gid}'})
+
+    def _qq_checkin_command(self, group_id: str, ev: Dict[str, Any]) -> None:
+        gate = self._qq_account_gate(group_id, ev)
+        if gate is None:
+            return
+        cfg, qq_id, sender = gate
+        rec = self._qq_binding_get(qq_id)
+        gid = str(rec.get('game_id') or '').strip()
+        if not gid:
+            self._qq_send_text(group_id, self._qq_fmt(
+                cfg.qqNotBoundText, **self._qq_bind_vars(cfg)))
+            return
+        if not getattr(self._engine, 'running', False):
+            self._qq_send_text(group_id, '机器人还没上线（未连接游戏服务器），暂时不能签到，请稍后再试。')
+            return
+        lines: List[str] = []
+        info = self._do_checkin(gid, reply=lines.append)
+        info = info if isinstance(info, dict) else {}
+        if info.get('ok'):
+            lo = int(cfg.qqCheckinPointsMin or 0)
+            hi = int(cfg.qqCheckinPointsMax or 0)
+            pts = random.randint(min(lo, hi), max(lo, hi))
+            if pts > 0:
+                new_total = self._qq_points_add(gid, pts)
+                if new_total is None:
+                    lines.append(f'（{gid} 本次活跃积分 +{pts} 记录失败，请联系管理员）')
+                else:
+                    lines.append(self._qq_fmt(
+                        cfg.qqCheckinPointsText,
+                        **self._qq_bind_vars(cfg, player=gid, points=pts,
+                                             balance=new_total,
+                                             streak=info.get('streak', 0),
+                                             total=info.get('total', 0))))
+        text = '\n'.join(str(x) for x in lines if str(x or '').strip()).strip()
+        if not text:
+            text = f'【签到】{gid} 本次签到没有返回结果，请稍后再试。'
+        self._qq_send_text(group_id, f'【QQ签到】{sender} → 游戏账号 {gid}\n{text}')
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[QQ签到] {sender}({qq_id}) → {gid}：{text.splitlines()[0][:80]}'})
+
+    def _qq_points_command(self, group_id: str, ev: Dict[str, Any]) -> None:
+        gate = self._qq_account_gate(group_id, ev)
+        if gate is None:
+            return
+        cfg, qq_id, sender = gate
+        rec = self._qq_binding_get(qq_id)
+        gid = str(rec.get('game_id') or '').strip()
+        if not gid:
+            self._qq_send_text(group_id, self._qq_fmt(
+                cfg.qqNotBoundText, **self._qq_bind_vars(cfg)))
+            return
+        rate = max(1, int(cfg.qqPointExchangeRate))
+        points = self._qq_points_get(gid)
+        value = points // rate
+        self._qq_send_text(group_id, self._qq_fmt(
+            cfg.qqPointsText, **self._qq_bind_vars(cfg, player=gid, points=points,
+                                                   value=value, qq=qq_id)))
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[QQ积分] {sender}({qq_id}) 查询 {gid}：{points} 积分'})
+
+    def _qq_exchange_command(self, group_id: str, ev: Dict[str, Any],
+                             raw_amount: str) -> None:
+        gate = self._qq_account_gate(group_id, ev)
+        if gate is None:
+            return
+        cfg, qq_id, sender = gate
+        trigger = self._qq_tool_trigger()
+        rec = self._qq_binding_get(qq_id)
+        gid = str(rec.get('game_id') or '').strip()
+        if not gid:
+            self._qq_send_text(group_id, self._qq_fmt(
+                cfg.qqNotBoundText, **self._qq_bind_vars(cfg)))
+            return
+        rate = max(1, int(cfg.qqPointExchangeRate))
+        points = self._qq_points_get(gid)
+        raw = str(raw_amount or '').strip()
+        if raw in ('全部', '所有', 'all', 'max'):
+            amount = (points // rate) * rate
+        elif raw.isdigit():
+            amount = int(raw)
+        else:
+            self._qq_send_text(group_id, f'用法：{trigger}兑换 <积分数量>'
+                                         f'（{rate} 积分 = 1 游戏币；填「全部」可兑完）')
+            return
+        if amount <= 0 or points < rate:
+            self._qq_send_text(group_id, f'你的活跃积分不足：当前 {points} 积分，'
+                                         f'至少需要 {rate} 积分才能兑换 1 游戏币。')
+            return
+        if amount % rate != 0:
+            self._qq_send_text(group_id, f'兑换数量需为 {rate} 的倍数（{rate} 积分 = 1 游戏币）。')
+            return
+        if amount > points:
+            self._qq_send_text(group_id, f'积分不足：当前 {points} 积分，想兑换 {amount} 积分。')
+            return
+        if not getattr(self._engine, 'running', False):
+            self._qq_send_text(group_id, '机器人还没上线（未连接游戏服务器），暂时不能兑换，请稍后再试。')
+            return
+        coins = amount // rate
+        try:
+            command = self._reward_command(cfg.qqPointExchangeCmd, gid, coins, '', 0)
+        except ValueError:
+            self._qq_send_text(group_id, '【积分兑换】兑换命令配置无效，本次未扣积分，'
+                                         '请服主检查「杂项 → QQ 绑定」里的兑换命令。')
+            return
+        if not self._qq_points_set(gid, points - amount):
+            self._qq_send_text(group_id, '【积分兑换】积分扣除失败（保存出错），本次未兑换，请稍后再试。')
+            return
+        status = 'unknown'
+        try:
+            self._remember_sent(command)
+            result = self._engine.say_result(command)
+            status = result.status
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'warn',
+                           'message': f'[QQ积分兑换] 发币命令异常：{exc}'})
+            status = 'unknown'
+        left = points - amount
+        if status == 'submitted':
+            self._qq_send_text(group_id, self._qq_fmt(
+                cfg.qqExchangeText, **self._qq_bind_vars(cfg, player=gid, points=amount,
+                                                         value=coins, balance=left, qq=qq_id)))
+            self._post_ui({'kind': 'log', 'level': 'qq',
+                           'message': f'[QQ积分兑换] {sender}({qq_id}) → {gid}：'
+                                      f'{amount} 积分 → {coins} 游戏币（{command}）'})
+            return
+        if status == 'not_sent':
+            self._qq_points_set(gid, points)
+            self._qq_send_text(group_id, '【积分兑换】发币命令没有送出，积分已退回，请稍后再试。')
+            self._post_ui({'kind': 'log', 'level': 'warn',
+                           'message': f'[QQ积分兑换] {gid} 发币未送出，已退回 {amount} 积分'})
+            return
+        self._qq_send_text(group_id, f'【积分兑换】已扣除 {amount} 积分并提交发币命令，但结果未确认；'
+                                     f'请管理员核对 {gid} 是否到账（剩余 {left} 积分）。')
+        self._post_ui({'kind': 'log', 'level': 'warn',
+                       'message': f'[QQ积分兑换] {gid} {amount} 积分 → {coins} 游戏币结果未知（{command}）'})
 
     def _qq_video_request(self, group_id: str, sender: str) -> None:
         cfg = self._misc()
@@ -2928,15 +3356,18 @@ class Controller:
     # ------------------------------------------------------------------
     # 每日签到（[提示词]签到）：奖励金钱 / 物品，用配好的两条命令发出去
     # ------------------------------------------------------------------
-    def _do_checkin(self, player: str, private: bool = False) -> None:
+    def _do_checkin(self, player: str, private: bool = False, reply=None) -> Dict[str, Any]:
         cfg = self._misc()
 
         def say(t: str) -> None:
-            self._reply_to(player, t, private)
+            if reply is not None:
+                reply(t)
+            else:
+                self._reply_to(player, t, private)
 
         if not cfg.checkinEnabled:
             say(cfg.checkinOffText.replace('{player}', player))
-            return
+            return {'ok': False, 'reason': 'disabled'}
         meta = {}
 
         def reward_plan(streak: int, total: int):
@@ -2961,10 +3392,10 @@ class Controller:
             say(f'【簽到】{player} 本次簽到未能儲存，未發送獎勵，請稍後重試。')
             self._post_ui({'kind': 'log', 'level': 'error',
                            'message': f'[簽到] {player} 簽到儲存失敗，已阻止發獎。'})
-            return
+            return info
         if info.get('reason') == 'invalid_reward':
             say(f'【簽到】{player} 獎勵命令設定無效，本次未簽到、未發獎，請管理者修正後重試。')
-            return
+            return info
         attempted = False
         try:
             for reward in self.daily.rewards(player, info['day']):
@@ -2990,7 +3421,7 @@ class Controller:
             say(f'【簽到】{player} 獎勵紀錄讀寫失敗，已停止發送；請管理者核對，勿盲目補發。')
             self._post_ui({'kind': 'log', 'level': 'error',
                            'message': f'[簽到] {player} 獎勵紀錄讀寫失敗，已停止本輪發送。'})
-            return
+            return info
         pending = sum(r['state'] == 'pending' for r in rewards)
         unknown = sum(r['state'] in ('sending', 'unknown') for r in rewards)
         submitted = sum(r['state'] == 'submitted' for r in rewards)
@@ -2998,17 +3429,17 @@ class Controller:
         if pending or unknown:
             say(f'【簽到】{player} 簽到已記錄；待補送 {pending} 項、已提交 {submitted} 項、'
                            f'結果未確認 {unknown} 項。再次簽到只補送確定未送出的項目；未知結果請管理者核對。')
-            return
+            return info
         if not info.get('ok'):
             if attempted:
                 say(f'【簽到】{player} 補領處理完成；{status}')
-                return
+                return info
             text = (cfg.checkinRepeatText
                     .replace('{player}', player)
                     .replace('{streak}', str(info.get('streak') or 0))
                     .replace('{total}', str(info.get('total') or 0)))
             say(text + (' ' + status if rewards else ''))
-            return
+            return info
         money, item, count = meta['money'], meta['item'], meta['count']
         items_txt = f'{item} x{count}' if item else ''
         text = (cfg.checkinText
@@ -3025,6 +3456,7 @@ class Controller:
             fortune = self._fortune_text(player)
             if fortune:
                 say(fortune)
+        return info
 
     @staticmethod
     def _reward_command(template: str, player: str, value: int,
@@ -3150,80 +3582,19 @@ class Controller:
             self._mass_running = False
 
     def _send_bot_help(self, player: str) -> None:
-        """私聊玩家：机器人用法（游戏内帮助）。
-
-        注意：内容里**不写半角 [点歌]**（用【点歌】代替），否则装了 Mod 的玩家会把这条
-        帮助也当成一次点歌（Mod 只认半角写法）。
-        """
+        """私聊玩家：机器人用法链接（v0.4.4 起改发可配置链接，不再刷一长串菜单）。"""
         name = self._msg_name(player)
         if not name:
             self._post_ui({'kind': 'log', 'level': 'warn',
                            'message': f'[帮助] 「{player}」不像游戏 ID，帮助没发出去'})
             return
-        words_all = self._bot_command_words()
-        song_trigger = (self.config.song.trigger or '').strip()
-        # ⚠ 帮助文本里绝不能出现点歌触发词（Mod 会把它当成一次点歌），只留 AI 提示词
-        words = [w for w in words_all if w and w != song_trigger]
-        t = self._bot_trigger_hint()
-        if words and t == song_trigger:
-            t = '【提示词】'
-        trigger_hint = ' / '.join(words[:3]) if words else t
-        stop = (self.config.song.stopWord or '停止').strip() or '停止'
-        misc = self._misc()
-        vcount = int(misc.videoCount or 5)
-        vcool = int(misc.videoCooldownSeconds or 30)
-        if misc.checkinEnabled:
-            reward = '金币'
-            if (misc.checkinItem or '').strip() and int(misc.checkinItemCount or 0) > 0:
-                reward += f' 和 {misc.checkinItem} x{misc.checkinItemCount}'
-            if int(misc.checkinStreakBonus or 0) > 0:
-                reward += '（连签更多）'
-            checkin_line = f'· 每日签到：{t}签到 —— 每天一次，可领 {reward}'
-        else:
-            checkin_line = '· 每日签到：暂时关闭中'
-        lines = [
-            f'你好 {name}！我是服里的 AI 搭子。下面是当前完整用法：',
-            '',
-            '【聊天 / 菜单】',
-            f'· 聊天：消息前带提示词 {trigger_hint}',
-            '· 私聊触发：/msg 或 /tell 机器人 发 [Bot]xxx —— 只执行 [Bot] 功能并私聊回复，不会触发 AI 聊天',
-            '· 菜单：[Bot]Help（本菜单）',
-            '· 运势：[Bot]运势；签到：[Bot]签到',
-            '',
-            '【点歌】',
-            '· 【点歌】歌名 —— 私聊发播放数据，谁点谁听',
-            f'· 【点歌】{stop} 停止；【点歌】台 打开点歌台；【点歌】一起听 看谁在听',
-            '· 也可直接发网易云链接或歌曲 id',
-            '',
-            '【玩家功能】',
-            f'· 好感度：{t}好感度 或 {t}好感度 玩家名',
-            f'· 视频推荐：{t}视频推荐（{misc.source_name()}前 {vcount} 条，全服 {vcool} 秒冷却）',
-            f'· 今日幸运值：{t}今日幸运值',
-            checkin_line,
-            '· 运势：签到成功后只显示一次，之后发 [Bot]运势 查询',
-            '',
-            '【Bot 移动】',
-            '· [Bot]向前 / 向后 / 向左 / 向右',
-            '· [Bot]左前 / 右前 / 左后 / 右后（可加 2秒）',
-            '· [Bot]走到 100,200；[Bot]停止',
-            '',
-            '【扩展功能】',
-            '· [Bot]开始自动钓鱼 / [Bot]关闭自动钓鱼',
-            '· [Bot]坐标 —— 汇报当前维度与坐标',
-            '· [Bot]时间 —— 游戏时间 + 现实时间',
-            '· [Bot]史莱姆区块 —— 私聊汇报半径 10 区块内的史莱姆区块（需先在扩展功能配世界种子）',
-            '',
-            '【聊天记录 / QQ】',
-            '· [Bot]聊天记录 —— 私聊发 /chat 网页',
-            '· QQ 群工具：群内工具提示词 + 在线玩家 / 视频 / 音乐 歌名',
-            '',
-            '【其它】',
-            '· /tpa 玩家、/home、/sethome、/sit、/lay、/spin',
-            '· 完整说明见 ' + HELP_PAGE_URL + '；管理端群发命令在「杂项」页',
-        ]
+        cfg = self._misc()
+        link = str(getattr(cfg, 'helpLink', '') or '').strip() or HELP_PAGE_URL
+        template = (str(getattr(cfg, 'helpLinkText', '') or '').strip()
+                    or '【帮助】完整用法见：{link}')
+        text = template.replace('{link}', link).replace('{player}', name)
+        lines = [ln for ln in text.splitlines() if ln.strip()] or [link]
         for line in lines:
-            if not line:
-                continue
             try:
                 if not self._engine.say(f'/msg {name} {line}'):
                     break

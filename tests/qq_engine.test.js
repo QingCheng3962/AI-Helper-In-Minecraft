@@ -135,6 +135,8 @@ test('skips the bot own messages and marks real media with private tokens', asyn
     const msgs = f.events.filter((e) => e.event === 'qqMessage');
     assert.equal(msgs.length, 1);
     assert.equal(msgs[0].content, '\uE000[哭]');
+    assert.equal(msgs[0].senderId, '456');
+    assert.equal(msgs[0].sender, 'Alice');
 });
 
 test('real loopback WebSocket rejects bad credentials then accepts a valid connection', async (t) => {

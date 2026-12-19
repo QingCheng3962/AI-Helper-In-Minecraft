@@ -24,6 +24,10 @@ AUTH_PROFILE_FILE = os.path.join(BASE_DIR, 'auth_profile.json')
 PROMPT_TEMPLATES_FILE = os.path.join(BASE_DIR, 'mcai_prompt_templates.json')
 BOOK_PROGRESS_FILE = os.path.join(BASE_DIR, 'book_progress.json')
 
+#: 游戏内 [Bot]Help 默认发送的说明书链接（可在「杂项 → 游戏内 Help」里改）
+DEFAULT_HELP_LINK = ('https://github.com/QingCheng3962/AI-Helper-In-Minecraft'
+                     '/blob/main/docs/help-player.md')
+
 
 def _save_failure(path, error: Exception) -> bool:
     # Exception messages can contain rejected setting values, including secrets.
@@ -1066,6 +1070,42 @@ class MiscConfig:
     checkinRepeatText: str = '【签到】{player} 今天已经签过啦，明天再来～（已连续 {streak} 天）'
     checkinOffText: str = '【签到】签到功能没开（服主可在「杂项」页打开）'
 
+    # ---------------- QQ 群绑定游戏账号 / 群签到 / 活跃积分（v0.4.4） ----------------
+    # 总开关：关掉后 QQ 群里的绑定 / 解绑 / 换绑 / 签到 / 积分 / 兑换命令只回一段关闭提示
+    qqBindEnabled: bool = True
+    # 解绑后多久才能绑定下一个游戏账号（分钟）
+    qqBindUnbindCooldownMinutes: int = 10
+    # 绑定满多久才可换绑（分钟；每 X 分钟可换一次）
+    qqBindChangeCooldownMinutes: int = 120
+    # QQ 群内签到赠送的活跃积分范围（最小~最大随机；两个填一样就是固定值）
+    qqCheckinPointsMin: int = 10
+    qqCheckinPointsMax: int = 20
+    # 多少积分兑换 1 游戏币（默认 1 积分 = 1 游戏币）
+    qqPointExchangeRate: int = 1
+    # 积分兑换时在游戏内发币的命令（{player} 玩家、{value} 游戏币；开头不用写 /）
+    qqPointExchangeCmd: str = 'pay {player} {value}'
+    # 文案：可用 {trigger} 群内触发词、{qq} QQ 号、{player} 游戏 ID、{old} 旧游戏 ID、
+    #       {unbind_minutes} 解绑冷却分钟、{change_minutes} 换绑冷却分钟、
+    #       {points} 积分、{balance} 剩余积分、{value} 游戏币、{rate} 兑换比例、
+    #       {streak} 连签天数、{total} 累计签到次数
+    qqBindSuccessText: str = ('绑定成功：QQ {qq} ↔ 游戏账号 {player}；{trigger}签到 奖励发到游戏内，'
+                              '绑定满 {change_minutes} 分钟后才可 {trigger}换绑，'
+                              '{trigger}解绑 后 {unbind_minutes} 分钟内不能重新绑定。')
+    qqUnbindSuccessText: str = '已解绑游戏账号 {player}。解绑后 {unbind_minutes} 分钟内不能绑定新的游戏账号。'
+    qqChangeSuccessText: str = '换绑成功：{old} → {player}。下次换绑需再等 {change_minutes} 分钟。'
+    qqNotBoundText: str = ('你还没有绑定游戏账号。请先发送 {trigger}绑定游戏账号 <游戏ID>，'
+                           '绑定后即可使用群签到和积分。')
+    qqCheckinPointsText: str = ('【活跃积分】{player} 本次群签到获得 {points} 积分'
+                                '（连签 {streak} 天 / 累计 {total} 次），当前共 {balance} 积分。')
+    qqPointsText: str = ('【活跃积分】{player}：{points} 积分'
+                         '（{rate} 积分 = 1 游戏币，可兑换 {value} 游戏币）')
+    qqExchangeText: str = '【积分兑换】{player} 使用 {points} 积分兑换了 {value} 游戏币，剩余 {balance} 积分。'
+    qqBindOffText: str = '【QQ绑定】QQ 群绑定/签到功能没开（服主可在「杂项」页打开）。'
+
+    # ---------------- 游戏内 Help（v0.4.4：发可配置链接代替长菜单） ----------------
+    helpLink: str = DEFAULT_HELP_LINK
+    helpLinkText: str = '【帮助】完整用法见：{link}'
+
     # ---------------- 每日运势（签到附带的日历式吉凶） ----------------
     fortuneEnabled: bool = True
     # {player} / {level} / {date} / {good} / {bad}
@@ -1171,6 +1211,25 @@ class MiscConfig:
                                   or '【签到】{player} 今天已经签过啦，明天再来～（已连续 {streak} 天）')
         self.checkinOffText = (str(self.checkinOffText or '').strip()
                                or '【签到】签到功能没开（服主可在「杂项」页打开）')
+        self.qqBindEnabled = bool(self.qqBindEnabled)
+        self.qqBindUnbindCooldownMinutes = _clamp_int(self.qqBindUnbindCooldownMinutes, 0, 24 * 60)
+        self.qqBindChangeCooldownMinutes = _clamp_int(self.qqBindChangeCooldownMinutes, 0, 30 * 24 * 60)
+        self.qqCheckinPointsMin = _clamp_int(self.qqCheckinPointsMin, 0, 1_000_000)
+        self.qqCheckinPointsMax = _clamp_int(self.qqCheckinPointsMax, 0, 1_000_000)
+        if self.qqCheckinPointsMax < self.qqCheckinPointsMin:
+            self.qqCheckinPointsMin, self.qqCheckinPointsMax = self.qqCheckinPointsMax, self.qqCheckinPointsMin
+        self.qqPointExchangeRate = _clamp_int(self.qqPointExchangeRate, 1, 1_000_000)
+        self.qqPointExchangeCmd = (str(self.qqPointExchangeCmd or '').strip()
+                                   or 'pay {player} {value}')
+
+        def _text(value: Any, name: str) -> str:
+            s = str(value or '').strip()
+            return s or MiscConfig.__dataclass_fields__[name].default
+
+        for _name in ('qqBindSuccessText', 'qqUnbindSuccessText', 'qqChangeSuccessText',
+                      'qqNotBoundText', 'qqCheckinPointsText', 'qqPointsText',
+                      'qqExchangeText', 'qqBindOffText', 'helpLink', 'helpLinkText'):
+            setattr(self, _name, _text(getattr(self, _name), _name))
         self.massGapSeconds = _clamp_float(self.massGapSeconds, 0.0, 10.0)
         self.massSkipSelf = bool(self.massSkipSelf)
         self.mcChatPrintEnabled = bool(self.mcChatPrintEnabled)

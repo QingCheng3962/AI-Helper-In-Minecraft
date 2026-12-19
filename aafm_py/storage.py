@@ -9,6 +9,8 @@ v0.3.6-26.11.14 起，运行数据从「一个功能一个 JSON 文件」改成�
 | kv | book_progress.json | 通用键值（写书进度等） |
 | prompt_templates | mcai_prompt_templates.json | 系统提示词模板 |
 | qq_accounts | qq_accounts.json | 自动写配置用过的 QQ 号 / 昵称 |
+| qq_bindings | （无） | QQ 群内绑定的游戏账号（游戏 ID / 绑定时间 / 解绑冷却） |
+| qq_points | （无） | QQ 群签到获得的活跃积分（按游戏账号累计） |
 
 要点：
 
@@ -37,7 +39,8 @@ from . import dbbackend
 DATA_FILE = 'data.db'
 
 #: 本库的表（MySQL 模式下统一加 data_ 前缀）
-DATA_TABLES = ('kv', 'affinity', 'prompt_templates', 'qq_accounts', 'meta')
+DATA_TABLES = ('kv', 'affinity', 'prompt_templates', 'qq_accounts', 'qq_bindings',
+               'qq_points', 'meta')
 
 #: 表结构（加字段请改这里 + 写迁移）
 SCHEMA = (
@@ -50,6 +53,10 @@ SCHEMA = (
     'CREATE TABLE IF NOT EXISTS qq_accounts ('
     ' uin TEXT PRIMARY KEY, nickname TEXT NOT NULL DEFAULT \'\','
     ' updated REAL NOT NULL DEFAULT 0)',
+    'CREATE TABLE IF NOT EXISTS qq_bindings ('
+    ' qq TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL DEFAULT 0)',
+    'CREATE TABLE IF NOT EXISTS qq_points ('
+    ' player TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL DEFAULT 0)',
     'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)',
 )
 
@@ -59,6 +66,8 @@ _TABLES = {
     'affinity': ('name', 'data'),
     'prompt_templates': ('name', 'prompt'),
     'qq_accounts': ('uin', 'nickname'),
+    'qq_bindings': ('qq', 'data'),
+    'qq_points': ('player', 'data'),
     'meta': ('key', 'value'),
 }
 

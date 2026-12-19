@@ -52,11 +52,11 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `aafm_py/` | Python 端：`gui.py`（tkinter 多标签页）、`controller.py`（事件分发 / 点歌 / 好感度 / 命令 / 群发）、`ai_player.py`（LLM 对话）、`netease.py`（网易云）、`bilibili.py`（视频推荐抓取）、`affinity.py`（好感度存取）、`dailydb.py`（每日数据 SQLite：当天幸运值 / 签到 + 跨天备份重建）、`docbook.py` + `log_saver.py`；v0.4.3 扩展功能：`features.py`（功能注册表与配置）、`litematic.py`（.litematic 解析/旋转）、`hud.py`（坐标/时间/史莱姆区块）、`chat_heads.py`（聊天头像：按 Chat Heads 方式从皮肤站裁 8×8 脸 + 叠帽层，纯标准库 PNG 编解码）；网站页面 `home.html`（首页 `/`）、`wiki.html`（`/wiki`）、`chat_template.html`（`/chat`）——页面模板/生成代码入 Git，聊天记录、图片、配置等运行数据不入库 |
+| `aafm_py/` | Python 端：`gui.py`（tkinter 多标签页）、`controller.py`（事件分发 / 点歌 / 好感度 / 命令 / 群发 / QQ 群绑定·签到·积分·兑换 / 游戏内 Help 链接）、`ai_player.py`（LLM 对话）、`netease.py`（网易云）、`bilibili.py`（视频推荐抓取）、`affinity.py`（好感度存取）、`dailydb.py`（每日数据 SQLite：当天幸运值 / 签到 + 跨天备份重建）、`docbook.py` + `log_saver.py`；v0.4.3 扩展功能：`features.py`（功能注册表与配置）、`litematic.py`（.litematic 解析/旋转）、`hud.py`（坐标/时间/史莱姆区块）、`chat_heads.py`（聊天头像：按 Chat Heads 方式从皮肤站裁 8×8 脸 + 叠帽层，纯标准库 PNG 编解码）；网站页面 `home.html`（首页 `/`）、`wiki.html`（`/wiki`）、`chat_template.html`（`/chat`）——页面模板/生成代码入 Git，聊天记录、图片、配置等运行数据不入库 |
 | `bot_engine.js` / `qq_engine.js` / `features.js` / `printer.js` | Node 端：mineflayer 无头引擎 / OneBot 11 QQ 转述 / 扩展功能（自动钓鱼、Tweakeroo·TweakerMore 行为、容器区域）/ 投影打印四模式（pathfinder 寻路、容器取料、精确放置与状态校验、脚下自动补充） |
 | `mc-song-mod/` | 客户端点歌 Mod（Fabric **1.21.1 ~ 26.2**）：`src/main`（共用）+ `src/legacy`（1.21.x，mojmap + 重映射 Loom，含界面）+ `src/modern`（26.x，Java 25，v0.3.6 起同样有新界面） |
 | `mc-music-bridge/` | 服务端插件（可选，ZMusic v5 协议） |
-| `docs/` | 除 README / AGENTS 外的全部文档：`更新日志.md` / `更新日志_EN.md`（v0.3.10 及更早的历史更新）、`help-player.md`（玩家说明书，README 里以 GitHub 网页链接对外）、`TODO.md`（逐条改动记录）、QSP 接入说明 |
+| `docs/` | 除 README / AGENTS 外的全部文档：`更新日志.md` / `更新日志_EN.md`（v0.4.2 及更早的历史更新）、`help-player.md`（玩家说明书，游戏内 Help 默认链接指向它）、`TODO.md`（逐条改动记录）、QSP 接入说明 |
 | `README.md` / `README_EN.md` | 总说明 + **最近两次更新**（中英各一份，留在仓库根目录；新增功能记得补 vX.Y.Z 条目，并把更早的条目移进 `docs/更新日志*.md`） |
 
 ## 三、构建 / 测试
@@ -75,7 +75,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - Python 改动至少过一遍 `python -m py_compile aafm_py/*.py`。
 - **只改 `aafm_py/` 的 bug 修复不需要重打 jar**；改了 `mc-song-mod/src/**` 或 `fabric.mod.json` 才需要。
 - jar 名格式：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
-- **版本号用语义化（SemVer）**：项目当前 `v0.4.3`；Mod 当前 `0.3.10-fixed`（v0.4.x 只改 Python / 文档，Mod 没重打，跟着改 Mod 版本或重打 jar 才算数，改的话同步 `mc-song-mod/gradle.properties`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- **版本号用语义化（SemVer）**：项目当前 `v0.4.4`；Mod 当前 `0.3.10-fixed`（v0.4.x 只改 Python / 文档，Mod 没重打，跟着改 Mod 版本或重打 jar 才算数，改的话同步 `mc-song-mod/gradle.properties`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
 - **文档位置**：除 `README.md` / `README_EN.md` 外的 `.md` 一律放 `docs/`；`AGENTS.md` 例外，必须留在根目录（Claude Code / Codex 只从根目录自动加载）。`docs/` 里的文档引用项目其它目录时用 `../` 前缀。
 
 ## 四、几个人肉踩过的坑（别重犯）
@@ -88,6 +88,8 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 6. **26.2 聊天栏入口**从 `mc.gui.getChat()` 挪到了 `mc.gui.hud.getChat()` → 用反射两条路都试。
 7. 玩家消息 / 指令只认**玩家自己发的**（Mod 里的 `mine` 标记），别人的点歌不能触发我的本地兜底，`[点歌]停止` 只停自己。
 8. **提示词 ≠ 点歌触发词**：`帮助 / 好感度 / 视频推荐 / 今日幸运值` 认的是**「玩家配置 → 触发正则」里配的提示词**（`[DiaoHelper]`、`@DiaoHelper`…，正则，可能用逗号分隔多条），**不是** `[点歌]`。判断要复用 `ai_player._compile_trigger` / `_split_top_level_commas`（`[xxx]` 当字面量、其余当正则），别自己按逗号切。
+9. **QQ 群内工具**（v0.4.4）：`[QQ触发词]绑定游戏账号 <ID>` / `解绑游戏账号` / `换绑游戏账号 <ID>` / `签到` / `积分` / `兑换 <积分>` / `帮助菜单`，触发词是 `qq.toolTrigger`（默认 `[AI工具]`，用户可设成 `[Bot]`）；绑定 / 积分存 `data.db` 的 `qq_bindings` / `qq_points`（key 是游戏账号小写名），唯一绑定、解绑冷却 10 分、绑定满 120 分才可换绑、签到积分 10~20、1 积分 = 1 币、发币命令 `pay {player} {value}` 与全部文案都在 `misc.qq*` 可配（总开关 `qqBindEnabled`）；帮助菜单里的 `[QQ触发词]` 必须替换成配置的触发词。
+10. 游戏内 `[Bot]Help` / `[提示词]帮助` **只私聊一条链接**（`misc.helpLink` + `misc.helpLinkText`，`{link}` / `{player}`，默认指向 `docs/help-player.md`），别再改回刷一整页菜单。
 
 ## 五、默认行为约定
 

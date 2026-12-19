@@ -1,6 +1,6 @@
 {
   "name": "cubex-bot-v2",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "Minimal Minecraft bot - ported from CubeX_Bot",
   "main": "app.js",
   "scripts": {

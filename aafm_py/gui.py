@@ -1224,6 +1224,93 @@ class AiPlayerGUI:
                   foreground='#888888').grid(row=16, column=1, columnspan=4, sticky='w', padx=4)
         ck.columnconfigure(1, weight=1)
 
+        # ---------------- QQ 群绑定游戏账号 / 群签到 / 活跃积分（v0.4.4） ----------------
+        qb = ttk.LabelFrame(
+            sc.inner,
+            text='QQ 群绑定游戏账号 / 群签到 / 活跃积分（触发词用「QQ 转述」页的群内工具提示词）',
+            padding=8)
+        qb.pack(fill='x', pady=(8, 0))
+        self.var_misc_qqbind_enabled = tk.BooleanVar(value=True)
+        ttk.Checkbutton(qb, text='开启「QQ 群绑定 / 群签到 / 活跃积分」',
+                        variable=self.var_misc_qqbind_enabled).grid(
+            row=0, column=0, columnspan=4, sticky='w', padx=4, pady=3)
+
+        ttk.Label(qb, text='解绑冷却（分钟）').grid(row=1, column=0, sticky='w', padx=4, pady=3)
+        self.var_misc_qqbind_unbind_cool = tk.StringVar(value='10')
+        ttk.Entry(qb, textvariable=self.var_misc_qqbind_unbind_cool, width=6).grid(
+            row=1, column=1, sticky='w', padx=4)
+        ttk.Label(qb, text='换绑冷却（分钟）').grid(row=1, column=2, sticky='e', padx=(12, 4))
+        self.var_misc_qqbind_change_cool = tk.StringVar(value='120')
+        ttk.Entry(qb, textvariable=self.var_misc_qqbind_change_cool, width=6).grid(
+            row=1, column=3, sticky='w', padx=4)
+        ttk.Label(qb, text='解绑后多久不能绑下一个 / 绑定满多久才可换绑（默认 10 分钟 / 120 分钟 = 2 小时）',
+                  foreground='#888888').grid(row=2, column=1, columnspan=3, sticky='w', padx=4)
+
+        ttk.Label(qb, text='签到积分').grid(row=3, column=0, sticky='w', padx=4, pady=3)
+        self.var_misc_qqbind_points_min = tk.StringVar(value='10')
+        ttk.Entry(qb, textvariable=self.var_misc_qqbind_points_min, width=6).grid(
+            row=3, column=1, sticky='w', padx=4)
+        ttk.Label(qb, text='～').grid(row=3, column=2, sticky='w')
+        self.var_misc_qqbind_points_max = tk.StringVar(value='20')
+        ttk.Entry(qb, textvariable=self.var_misc_qqbind_points_max, width=6).grid(
+            row=3, column=3, sticky='w', padx=4)
+        ttk.Label(qb, text='QQ 群签到每天首次成功时随机给（两个填一样 = 固定值）',
+                  foreground='#888888').grid(row=4, column=1, columnspan=3, sticky='w', padx=4)
+
+        ttk.Label(qb, text='兑换比例').grid(row=5, column=0, sticky='w', padx=4, pady=3)
+        self.var_misc_qqbind_rate = tk.StringVar(value='1')
+        ttk.Entry(qb, textvariable=self.var_misc_qqbind_rate, width=6).grid(
+            row=5, column=1, sticky='w', padx=4)
+        ttk.Label(qb, text='积分 = 1 游戏币（默认 1 积分 = 1 游戏币）',
+                  foreground='#888888').grid(row=5, column=2, columnspan=2, sticky='w', padx=4)
+
+        self.var_misc_qqbind_exchange_cmd = tk.StringVar()
+        self._entry(qb, 6, '兑换发币命令', self.var_misc_qqbind_exchange_cmd,
+                    hint='例：pay {player} {value}；也可写 eco give {player} {value}')
+        ttk.Label(qb, text='可用 {player} 绑定的游戏 ID、{value} 兑换到的游戏币；开头不用写 /，会自动补',
+                  foreground='#888888').grid(row=7, column=1, columnspan=3, sticky='w', padx=4)
+
+        self.var_misc_qqbind_bind_ok = tk.StringVar()
+        self.var_misc_qqbind_unbind_ok = tk.StringVar()
+        self.var_misc_qqbind_change_ok = tk.StringVar()
+        self.var_misc_qqbind_not_bound = tk.StringVar()
+        self.var_misc_qqbind_checkin_points = tk.StringVar()
+        self.var_misc_qqbind_points_text = tk.StringVar()
+        self.var_misc_qqbind_exchange_text = tk.StringVar()
+        self.var_misc_qqbind_off_text = tk.StringVar()
+        self._entry(qb, 8, '绑定成功文案', self.var_misc_qqbind_bind_ok,
+                    hint='可用 {trigger} {qq} {player} {change_minutes} {unbind_minutes}')
+        self._entry(qb, 9, '解绑成功文案', self.var_misc_qqbind_unbind_ok,
+                    hint='可用 {trigger} {qq} {player} {unbind_minutes}')
+        self._entry(qb, 10, '换绑成功文案', self.var_misc_qqbind_change_ok,
+                    hint='可用 {trigger} {qq} {old} {player} {change_minutes}')
+        self._entry(qb, 11, '未绑定提示', self.var_misc_qqbind_not_bound,
+                    hint='可用 {trigger}')
+        self._entry(qb, 12, '签到积分文案', self.var_misc_qqbind_checkin_points,
+                    hint='可用 {player} {points} {balance} {streak} {total}')
+        self._entry(qb, 13, '积分查询文案', self.var_misc_qqbind_points_text,
+                    hint='可用 {player} {points} {rate} {value}')
+        self._entry(qb, 14, '兑换成功文案', self.var_misc_qqbind_exchange_text,
+                    hint='可用 {player} {points} {value} {balance} {rate}')
+        self._entry(qb, 15, '功能关闭文案', self.var_misc_qqbind_off_text,
+                    hint='关掉开关后 QQ 群命令回复的话，可用 {trigger}')
+        ttk.Label(qb, text='绑定关系存在 data.db（qq_bindings），活跃积分按游戏账号累计存在 qq_points；'
+                           '一个游戏账号只能被一个 QQ 绑定',
+                  foreground='#888888').grid(row=16, column=1, columnspan=3, sticky='w', padx=4, pady=(4, 0))
+        qb.columnconfigure(1, weight=1)
+
+        # ---------------- 游戏内 Help 链接 ----------------
+        hl = ttk.LabelFrame(
+            sc.inner, text='游戏内 Help（[Bot]Help / [提示词]帮助 → 私聊一条链接）', padding=8)
+        hl.pack(fill='x', pady=(8, 0))
+        self.var_misc_help_link = tk.StringVar()
+        self.var_misc_help_link_text = tk.StringVar()
+        self._entry(hl, 0, '帮助链接', self.var_misc_help_link,
+                    hint='玩家发 [Bot]Help 时私聊发这个链接（可改成自己的文档 / 网页）')
+        self._entry(hl, 1, '帮助文案', self.var_misc_help_link_text,
+                    hint='可用 {link} 链接、{player} 玩家名')
+        hl.columnconfigure(1, weight=1)
+
         # ---------------- 群发私聊 ----------------
         mass = ttk.LabelFrame(
             sc.inner, text='群发命令（对在线玩家执行命令模板，{player} 会替换）', padding=8)
@@ -2460,11 +2547,11 @@ class AiPlayerGUI:
                   foreground='#888888', wraplength=780, justify='left').pack(anchor='w', padx=2, pady=(2, 0))
         r_tool = ttk.Frame(q2m)
         r_tool.pack(fill='x', pady=(4, 0))
-        ttk.Label(r_tool, text='群内工具提示词').pack(side='left')
+        ttk.Label(r_tool, text='QQ 触发词').pack(side='left')
         ttk.Entry(r_tool, textvariable=self.var_qq_tool_trigger,
                   width=18).pack(side='left', padx=(4, 8))
-        ttk.Label(r_tool, text='例：[AI工具]在线玩家 / [AI工具]视频 / [AI工具]音乐 歌名；'
-                               '与 AI 对话的提示词分开，避免冲突。',
+        ttk.Label(r_tool, text='例：[AI工具]在线玩家 / 视频 / 音乐 歌名 / 帮助菜单 / 绑定游戏账号 <ID> / 签到 / 积分；'
+                               '帮助菜单会自动替换成这里设的触发词。',
                   foreground='#888888').pack(side='left')
         r_req = ttk.Frame(q2m)
         r_req.pack(fill='x', pady=(4, 0))
@@ -3238,6 +3325,23 @@ class AiPlayerGUI:
             self.var_misc_checkin_text.set(misc.checkinText)
             self.var_misc_checkin_repeat.set(misc.checkinRepeatText)
             self.var_misc_checkin_off.set(misc.checkinOffText)
+            self.var_misc_qqbind_enabled.set(bool(getattr(misc, 'qqBindEnabled', True)))
+            self.var_misc_qqbind_unbind_cool.set(str(getattr(misc, 'qqBindUnbindCooldownMinutes', 10)))
+            self.var_misc_qqbind_change_cool.set(str(getattr(misc, 'qqBindChangeCooldownMinutes', 120)))
+            self.var_misc_qqbind_points_min.set(str(getattr(misc, 'qqCheckinPointsMin', 10)))
+            self.var_misc_qqbind_points_max.set(str(getattr(misc, 'qqCheckinPointsMax', 20)))
+            self.var_misc_qqbind_rate.set(str(getattr(misc, 'qqPointExchangeRate', 1)))
+            self.var_misc_qqbind_exchange_cmd.set(getattr(misc, 'qqPointExchangeCmd', '') or '')
+            self.var_misc_qqbind_bind_ok.set(getattr(misc, 'qqBindSuccessText', '') or '')
+            self.var_misc_qqbind_unbind_ok.set(getattr(misc, 'qqUnbindSuccessText', '') or '')
+            self.var_misc_qqbind_change_ok.set(getattr(misc, 'qqChangeSuccessText', '') or '')
+            self.var_misc_qqbind_not_bound.set(getattr(misc, 'qqNotBoundText', '') or '')
+            self.var_misc_qqbind_checkin_points.set(getattr(misc, 'qqCheckinPointsText', '') or '')
+            self.var_misc_qqbind_points_text.set(getattr(misc, 'qqPointsText', '') or '')
+            self.var_misc_qqbind_exchange_text.set(getattr(misc, 'qqExchangeText', '') or '')
+            self.var_misc_qqbind_off_text.set(getattr(misc, 'qqBindOffText', '') or '')
+            self.var_misc_help_link.set(getattr(misc, 'helpLink', '') or '')
+            self.var_misc_help_link_text.set(getattr(misc, 'helpLinkText', '') or '')
             st = getattr(cfg, 'storage', None)
             if st is not None:
                 self.var_storage_mode.set('mysql' if str(getattr(st, 'mode', 'local')) == 'mysql'
@@ -3601,6 +3705,23 @@ class AiPlayerGUI:
         misc.checkinText = self.var_misc_checkin_text.get().strip()
         misc.checkinRepeatText = self.var_misc_checkin_repeat.get().strip()
         misc.checkinOffText = self.var_misc_checkin_off.get().strip()
+        misc.qqBindEnabled = bool(self.var_misc_qqbind_enabled.get())
+        misc.qqBindUnbindCooldownMinutes = self._parse_int(self.var_misc_qqbind_unbind_cool.get(), 10)
+        misc.qqBindChangeCooldownMinutes = self._parse_int(self.var_misc_qqbind_change_cool.get(), 120)
+        misc.qqCheckinPointsMin = self._parse_int(self.var_misc_qqbind_points_min.get(), 10)
+        misc.qqCheckinPointsMax = self._parse_int(self.var_misc_qqbind_points_max.get(), 20)
+        misc.qqPointExchangeRate = self._parse_int(self.var_misc_qqbind_rate.get(), 1)
+        misc.qqPointExchangeCmd = self.var_misc_qqbind_exchange_cmd.get().strip()
+        misc.qqBindSuccessText = self.var_misc_qqbind_bind_ok.get().strip()
+        misc.qqUnbindSuccessText = self.var_misc_qqbind_unbind_ok.get().strip()
+        misc.qqChangeSuccessText = self.var_misc_qqbind_change_ok.get().strip()
+        misc.qqNotBoundText = self.var_misc_qqbind_not_bound.get().strip()
+        misc.qqCheckinPointsText = self.var_misc_qqbind_checkin_points.get().strip()
+        misc.qqPointsText = self.var_misc_qqbind_points_text.get().strip()
+        misc.qqExchangeText = self.var_misc_qqbind_exchange_text.get().strip()
+        misc.qqBindOffText = self.var_misc_qqbind_off_text.get().strip()
+        misc.helpLink = self.var_misc_help_link.get().strip()
+        misc.helpLinkText = self.var_misc_help_link_text.get().strip()
         misc.biliCookie = self.var_misc_bili_cookie.get().strip()
         sel = (self.var_misc_bili_fav.get() or '').strip()
         folder = self._bili_fav_map.get(sel) if sel else None

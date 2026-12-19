@@ -255,7 +255,7 @@
   <div class="brand">
     <i class="dot" aria-hidden="true"></i>
     <h1>AI Helper In Minecraft · 使用百科</h1>
-    <span class="ver">v0.4.3</span>
+    <span class="ver">v0.4.4</span>
   </div>
   <nav class="topnav" aria-label="主导航">
     <a href="/">首页</a>
@@ -311,7 +311,7 @@
       <h2>一个 Minecraft 账号在挂机，剩下的交给配置。</h2>
       <p>这页写给三类人：<b>玩家</b>（进服就想玩）、<b>服主</b>（把机器人开起来并长期运营）、<b>管理员</b>（管权限、安全和对接）。想先看它能做什么，看 <a class="inline" href="/chat">聊天记录页</a> 或仓库 README。</p>
       <div class="meta">
-        <span class="chip">版本 <b>v0.4.3</b></span>
+        <span class="chip">版本 <b>v0.4.4</b></span>
         <span class="chip">不需要服务端插件</span>
         <span class="chip">存储 <b>SQLite</b> / <b>MySQL</b></span>
         <span class="chip">由 Python 内置 HTTP 服务提供</span>
@@ -370,7 +370,7 @@
         <li><span class="t">找到机器人</span>：名字像 <code>DiaoHelper</code> / <code>XX助手</code> 的那个玩家就是它，别私聊求它借钱。</li>
         <li><span class="t">带触发词说话</span>：不带提示词它只看不说。
           <pre><code>[DiaoHelper] 今天想听周杰伦</code></pre></li>
-        <li><span class="t">想不起怎么用就发菜单</span>：私聊回你，不刷公屏。
+        <li><span class="t">想不起怎么用就发 Help</span>：私聊回你一条可配置的说明书链接（默认就是本页的玩家说明书），不刷公屏。
           <pre><code>[Bot]Help</code></pre></li>
         <li><span class="t">想听歌先装 Mod</span>，然后 <code>[点歌] 告白气球</code>。详见 <a class="inline" href="#p-song">2.4</a>。</li>
       </ol>
@@ -394,7 +394,7 @@
           <thead><tr><th>命令（示例）</th><th>作用</th><th>回在哪</th></tr></thead>
           <tbody>
             <tr><td><code>[触发词] 随便说点什么</code></td><td><span>跟 AI 聊天</span></td><td><span>公屏</span></td></tr>
-            <tr><td><code>[Bot]Help</code></td><td><span>完整菜单（逐行私聊）</span></td><td><span>私聊</span></td></tr>
+            <tr><td><code>[Bot]Help</code> / <code>[提示词]帮助</code></td><td><span>私聊一条说明书链接（链接与文案由服主在「杂项 → 游戏内 Help」配）</span></td><td><span>私聊</span></td></tr>
             <tr><td><code>[Bot]签到</code></td><td><span>每日签到领金币 / 物品，记连签天数</span></td><td><span>公屏</span></td></tr>
             <tr><td><code>[Bot]运势</code></td><td><span>查今天运势（签到后当日运势只主动显示一次）</span></td><td><span>公屏</span></td></tr>
             <tr><td><code>[触发词]今日幸运值</code></td><td><span>查今天的幸运值数值</span></td><td><span>公屏</span></td></tr>
@@ -657,7 +657,9 @@
         <li><b>QQ → MC</b>：填群号（逗号分隔，留空 = 全部群），按格式发公屏；图片 / 表情 / 语音 / 视频以占位符出现。</li>
         <li><b>MC → QQ</b>：公屏以触发词开头（默认 <code>[sentQ]</code>）即转发；支持 <code>[sentQ:群号] 内容</code> 指定群、<code>@QQ号</code> 真艾特、冷却、成功 / 失败回执。</li>
         <li><b>图片 / 视频外链</b>：存 <code>pic_http/</code>，走内置 HTTP 服务（默认 8765），配 <code>imagePublicBase</code> 生成公网地址；有单文件上限、剩余空间保护、保留天数、总量上限、自动清理。</li>
-        <li><b>群内工具命令</b>：工具提示词默认 <code>[AI工具]</code>，后接 <code>在线玩家</code> / <code>视频</code> / <code>音乐 歌名</code>；只回群，不转发到游戏。</li>
+        <li><b>群内工具命令</b>：QQ 触发词默认 <code>[AI工具]</code>（「QQ 转述」页可改，如 <code>[Bot]</code>），后接 <code>在线玩家</code> / <code>视频</code> / <code>音乐 歌名</code>；只回群，不转发到游戏。</li>
+        <li><b>QQ 群绑定 / 群签到 / 活跃积分（v0.4.4）</b>：<code>[QQ触发词]绑定游戏账号 &lt;游戏ID&gt;</code>、<code>解绑游戏账号</code>、<code>换绑游戏账号 &lt;新ID&gt;</code>（一个游戏账号只能绑一个 QQ；解绑后默认 10 分钟冷却、绑定满 2 小时才可换绑，均可配）；<code>签到</code> 用绑定的游戏账号做每日签到（奖励发游戏内）并送活跃积分；<code>积分</code> 查询、<code>兑换 &lt;积分数量&gt;</code> 按比例（默认 1 积分 = 1 游戏币）发游戏币（默认命令 <code>pay {player} {value}</code>，可配）；<code>帮助菜单</code> 列出全部可用命令，菜单里的 <code>[QQ触发词]</code> 自动替换成设置好的触发词。整块在「杂项 → 每日签到」下方的「QQ 群绑定游戏账号 / 群签到 / 活跃积分」区块配置，可一键开关。</li>
+        <li><b>游戏内 Help</b>：<code>[Bot]Help</code> / <code>[提示词]帮助</code> 只私聊一条可配置的链接（「杂项 → 游戏内 Help」区块填链接与文案，默认指向玩家说明书）。</li>
       </ul>
       <h4 class="sub">网站对接</h4>
       <ul>
@@ -769,6 +771,7 @@
             <tr><td><code>mode</code> / <code>url</code> / <code>accessToken</code></td><td><span>正向 WS 地址与 Token，或反向监听</span></td></tr>
             <tr><td><code>groups</code></td><td><span>要转的群号，留空 = 全部</span></td></tr>
             <tr><td><code>qqToMcEnabled</code> / <code>mcToQqEnabled</code></td><td><span>两个方向独立的开关</span></td></tr>
+            <tr><td><code>toolTrigger</code></td><td><span>QQ 群内工具触发词（默认 <code>[AI工具]</code>，可设 <code>[Bot]</code> 等；绑定 / 签到 / 积分 / 帮助菜单 都认它）</span></td></tr>
             <tr><td><code>mcTrigger</code> / <code>mcTargetGroup</code> / <code>mcCooldownSeconds</code></td><td><span>MC → QQ 的触发词、目标群、冷却</span></td></tr>
             <tr><td><code>imageAsLink</code> / <code>imagePublicBase</code> / <code>imageHttpPort</code></td><td><span>图片视频外链</span></td></tr>
             <tr><td><code>webApiEnabled</code> / <code>webApiToken</code></td><td><span>网站接口开关与鉴权</span></td></tr>
@@ -787,6 +790,10 @@
             <tr><td><code>fortuneEnabled</code> / <code>fortuneLevelWeights</code> / <code>fortuneYiPool</code> / <code>fortuneJiPool</code></td><td><span>运势档位权重与宜忌池</span></td></tr>
             <tr><td><code>luckEnabled</code> / <code>luckMax</code></td><td><span>幸运值开关与上限</span></td></tr>
             <tr><td><code>videoEnabled</code> / <code>videoSource</code> / <code>videoCount</code> / <code>videoCooldownSeconds</code></td><td><span>来源 <code>anime</code>（番剧榜，默认）/ <code>home</code> / <code>hot</code> / <code>rank</code> / <code>fav</code>（需 Cookie）</span></td></tr>
+            <tr><td><code>qqBindEnabled</code> / <code>qqBindUnbindCooldownMinutes</code> / <code>qqBindChangeCooldownMinutes</code></td><td><span>QQ 群绑定开关、解绑冷却（默认 10 分）、换绑冷却（默认 120 分）</span></td></tr>
+            <tr><td><code>qqCheckinPointsMin</code> / <code>qqCheckinPointsMax</code> / <code>qqPointExchangeRate</code> / <code>qqPointExchangeCmd</code></td><td><span>群签到积分范围、兑换比例（默认 1 积分 = 1 币）、兑换发币命令（默认 <code>pay {player} {value}</code>）</span></td></tr>
+            <tr><td><code>qqBindSuccessText</code> / <code>qqUnbindSuccessText</code> / <code>qqChangeSuccessText</code> / <code>qqNotBoundText</code> / <code>qqCheckinPointsText</code> / <code>qqPointsText</code> / <code>qqExchangeText</code> / <code>qqBindOffText</code></td><td><span>QQ 绑定 / 解绑 / 换绑 / 未绑定 / 积分 / 兑换 / 关闭 提示文案（支持 <code>{trigger}</code> <code>{player}</code> <code>{points}</code> 等占位符）</span></td></tr>
+            <tr><td><code>helpLink</code> / <code>helpLinkText</code></td><td><span>游戏内 Help 的链接与文案（<code>{link}</code> <code>{player}</code> 占位符）</span></td></tr>
             <tr><td><code>massGapSeconds</code> / <code>massSkipSelf</code></td><td><span>群发的间隔与是否跳过自己</span></td></tr>
             <tr><td><code>mcChatPrint*</code></td><td><span>小票机：开关、打印机名、纸宽、每分钟上限、只看预览</span></td></tr>
           </tbody>

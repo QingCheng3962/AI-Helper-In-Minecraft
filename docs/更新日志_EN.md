@@ -1,8 +1,16 @@
 # Changelog (history)
 
-> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **This file keeps every release from v0.4.1 down to v0.1.0**; v0.4.3 and v0.4.2 live in the [README](../README_EN.md#changelog). The Chinese version is [更新日志.md](更新日志.md).
+> Versioning follows SemVer (`MAJOR.MINOR.PATCH`). **This file keeps every release from v0.4.2 down to v0.1.0**; v0.4.4 and v0.4.3 live in the [README](../README_EN.md#changelog). The Chinese version is [更新日志.md](更新日志.md).
 >
 > Historical display labels were rewritten: `v1.0 → v0.1.0`, `v2.0 → v0.2.1`, `v2.1 → v0.2.2`, `v3.0 → v0.3.0`, `v3.1 → v0.3.0.1`, `v3.2.0 → v0.3.0.2`. Of these, `0.3.0.1` / `0.3.0.2` are **display-only** labels (old tags `v3.1` / `v3.2.0`) and not valid SemVer; old tags and published releases stay untouched.
+
+### v0.4.2
+
+- **CustomTkinter settings parity**: the Settings / AI / Player / Document-to-book / Songs / QQ relay / Reconnect / Misc tabs now expose every field the legacy UI has, and saving no longer resets them to defaults. Also fixed the AI master switch getting out of sync with the top bar, the legacy UI launcher, and trigger-word parsing for the default regex.
+- **Chat-log deduplication and pagination**: the dedupe key now includes source (player / server) and speaker, so identical lines from different players or announcements are kept; `/chat/data` returns the oldest unread batch and keeps advancing its cursor when a burst exceeds the limit, so messages are no longer skipped.
+- **Unified artefact names**: the installer and local mod build only accept `AI-Helper-In-Minecraft-<version>-Client-<game version>.jar`; docs now state Minecraft 1.21.1 ~ 26.2 and the 26.x notes correctly mention the in-game song GUI.
+- **Safer deployment script**: SSH now enforces `known_hosts` host-key verification, and scheduled tasks no longer pass the password through `/ru` / `/rp`.
+- Tests: 242 Python tests pass (new regressions cover config round-tripping, chat pagination / dedupe, installer naming and SSH verification).
 
 ### v0.4.1
 

@@ -16,7 +16,7 @@
 //   {"event":"log","level":..., "message":...}
 //   {"event":"status","state":"connected"|"disconnected","mode":...}
 //   {"event":"groups","groups":[{"id":...,"name":...}]}
-//   {"event":"qqMessage","groupId":...,"groupName":...,"sender":...,"content":...,"raw":...}
+//   {"event":"qqMessage","groupId":...,"groupName":...,"sender":...,"senderId":...,"content":...,"raw":...}
 //   {"event":"error","message":...}
 //   {"event":"end","reason":...}
 // Commands (stdin, one JSON per line):
@@ -446,6 +446,7 @@ async function handleObj(obj) {
         groupId,
         groupName: sanitizeText(groupName(groupId)),
         sender: sanitizeText(senderName(obj)),
+        senderId: sanitizeText(senderId),
         content,
         images,
         videos,
