@@ -255,7 +255,7 @@
   <div class="brand">
     <i class="dot" aria-hidden="true"></i>
     <h1>AI Helper In Minecraft · 使用百科</h1>
-    <span class="ver">v0.4.4</span>
+    <span class="ver">v0.4.5</span>
   </div>
   <nav class="topnav" aria-label="主导航">
     <a href="/">首页</a>
@@ -311,7 +311,7 @@
       <h2>一个 Minecraft 账号在挂机，剩下的交给配置。</h2>
       <p>这页写给三类人：<b>玩家</b>（进服就想玩）、<b>服主</b>（把机器人开起来并长期运营）、<b>管理员</b>（管权限、安全和对接）。想先看它能做什么，看 <a class="inline" href="/chat">聊天记录页</a> 或仓库 README。</p>
       <div class="meta">
-        <span class="chip">版本 <b>v0.4.4</b></span>
+        <span class="chip">版本 <b>v0.4.5</b></span>
         <span class="chip">不需要服务端插件</span>
         <span class="chip">存储 <b>SQLite</b> / <b>MySQL</b></span>
         <span class="chip">由 Python 内置 HTTP 服务提供</span>
@@ -449,7 +449,7 @@
           <tbody>
             <tr><td><span>每天签到</span></td><td><span>每天 1 次</span></td><td><span>领金币（金额区间可配）和可选物品；开了连签加成时才显示「连签更多」</span></td></tr>
             <tr><td><span>今日运势 / 幸运值</span></td><td><span>每天 0 点刷新</span></td><td><span>运势分多档带宜/忌条目，幸运值是数值</span></td></tr>
-            <tr><td><span>好感度</span></td><td><span>聊天涨分有冷却</span></td><td><span>聊天、点歌、签到都会涨；有等级档位，查别人也行</span></td></tr>
+            <tr><td><span>好感度</span></td><td><span>聊天涨分有冷却</span></td><td><span>聊天随机 +1~3、点歌 +2、视频推荐 +2；有可配上限与等级档位，查别人也行；上限决定每日签到的奖励档位（金币与物品按档位线性提升，最高档默认翻倍）</span></td></tr>
             <tr><td><span>视频推荐</span></td><td><span>全服共用冷却（默认 30s）</span></td><td><span>从 B 站榜单或指定收藏夹推 N 条，冷却后再点换一批新的</span></td></tr>
           </tbody>
         </table>
@@ -786,6 +786,7 @@
           <thead><tr><th>键</th><th>说明</th></tr></thead>
           <tbody>
             <tr><td><code>checkinEnabled</code> / <code>checkinMoneyMin</code> / <code>checkinMoneyMax</code></td><td><span>签到开关与金币区间</span></td></tr>
+            <tr><td><code>checkinAffinityBoostPercent</code></td><td><span>签到最高档的好感度加成百分比（默认 100 = 翻倍；最低档 0%，中间档按档位线性递增；0 = 关闭）</span></td></tr>
             <tr><td><code>checkinMoneyCmd</code> / <code>checkinItemCmd</code></td><td><span>发奖命令模板（<code>{player}</code> <code>{value}</code> <code>{item}</code> <code>{count}</code>）</span></td></tr>
             <tr><td><code>fortuneEnabled</code> / <code>fortuneLevelWeights</code> / <code>fortuneYiPool</code> / <code>fortuneJiPool</code></td><td><span>运势档位权重与宜忌池</span></td></tr>
             <tr><td><code>luckEnabled</code> / <code>luckMax</code></td><td><span>幸运值开关与上限</span></td></tr>
@@ -806,7 +807,7 @@
           <thead><tr><th>段</th><th>一句话</th></tr></thead>
           <tbody>
             <tr><td><code>song</code></td><td><span><code>trigger</code>、<code>stopWord</code>、<code>privatePlay</code>（谁点谁听）、<code>instantPlay</code>（插播）、<code>modUrl</code>、<code>neteaseCookie</code></span></td></tr>
-            <tr><td><code>affinity</code></td><td><span><code>chatGain</code> / <code>chatCooldownSeconds</code> / <code>songGain</code> / <code>dailyGain</code></span></td></tr>
+            <tr><td><code>affinity</code></td><td><span><code>maxScore</code>（上限，0=不限）/ <code>chatGainMin</code>~<code>chatGainMax</code> / <code>chatCooldownSeconds</code> / <code>songGain</code> / <code>videoGain</code> / <code>videoCooldownSeconds</code> / <code>dailyGain</code> / <code>tierCount</code>（签到档位数，0=自动：≤100→5 档，≤1000→10 档，10000→1000 档）</span></td></tr>
             <tr><td><code>qa</code></td><td><span>聊天抢答：出题间隔、每日提问次数、奖励命令数组、模糊阈值、文案模板</span></td></tr>
             <tr><td><code>quiz</code></td><td><span>旧版答题（题库存 <code>questionBank.json</code>），一般不用</span></td></tr>
             <tr><td><code>chatlog</code></td><td><span>聊天记录网页：关键词、是否只记关键词、最大条数、页面标题、颜色码</span></td></tr>

@@ -1146,6 +1146,83 @@ class AiPlayerGUI:
                   foreground='#888888').grid(row=3, column=1, columnspan=2, sticky='w', padx=4)
         luck.columnconfigure(1, weight=1)
 
+        # ---------------- 好感度（v0.4.5：聊天随机加分 / 点歌·视频加分 / 上限与签到档位） ----------------
+        aff = ttk.LabelFrame(
+            sc.inner, text='好感度（玩家发 [提示词]好感度 查询；上限决定每日签到奖励档位）', padding=8)
+        aff.pack(fill='x', pady=(8, 0))
+        self.var_aff_enabled = tk.BooleanVar(value=True)
+        ttk.Checkbutton(aff, text='开启「好感度」', variable=self.var_aff_enabled).grid(
+            row=0, column=0, columnspan=4, sticky='w', padx=4, pady=3)
+
+        ttk.Label(aff, text='好感度上限').grid(row=1, column=0, sticky='w', padx=4, pady=3)
+        self.var_aff_max = tk.StringVar(value='1000')
+        ttk.Entry(aff, textvariable=self.var_aff_max, width=8).grid(
+            row=1, column=1, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='0 = 不限；到上限不再上涨；签到档位按上限自动划分（≤100 → 5 档，'
+                            '≤1000 → 10 档，更大每 10 分一档：10000 → 1000 档）',
+                  foreground='#888888').grid(row=1, column=2, columnspan=4, sticky='w', padx=4)
+
+        ttk.Label(aff, text='聊天加分').grid(row=2, column=0, sticky='w', padx=4, pady=3)
+        self.var_aff_chat_min = tk.StringVar(value='1')
+        ttk.Entry(aff, textvariable=self.var_aff_chat_min, width=6).grid(
+            row=2, column=1, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='～').grid(row=2, column=2, sticky='w')
+        self.var_aff_chat_max = tk.StringVar(value='3')
+        ttk.Entry(aff, textvariable=self.var_aff_chat_max, width=6).grid(
+            row=2, column=3, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='每次 AI 回复随机加（两个填一样就是固定值）',
+                  foreground='#888888').grid(row=2, column=4, sticky='w', padx=4)
+
+        ttk.Label(aff, text='聊天冷却（秒）').grid(row=3, column=0, sticky='w', padx=4, pady=3)
+        self.var_aff_chat_cool = tk.StringVar(value='300')
+        ttk.Entry(aff, textvariable=self.var_aff_chat_cool, width=8).grid(
+            row=3, column=1, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='防刷屏：同一玩家多久才能靠聊天再加一次分',
+                  foreground='#888888').grid(row=3, column=2, columnspan=3, sticky='w', padx=4)
+
+        ttk.Label(aff, text='点歌加分').grid(row=4, column=0, sticky='w', padx=4, pady=3)
+        self.var_aff_song_gain = tk.StringVar(value='2')
+        ttk.Entry(aff, textvariable=self.var_aff_song_gain, width=8).grid(
+            row=4, column=1, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='点歌成功一次加多少（默认 2，60 秒冷却）',
+                  foreground='#888888').grid(row=4, column=2, columnspan=3, sticky='w', padx=4)
+
+        ttk.Label(aff, text='视频推荐加分').grid(row=5, column=0, sticky='w', padx=4, pady=3)
+        self.var_aff_video_gain = tk.StringVar(value='2')
+        ttk.Entry(aff, textvariable=self.var_aff_video_gain, width=8).grid(
+            row=5, column=1, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='视频推荐成功一次加多少（默认 2）',
+                  foreground='#888888').grid(row=5, column=2, columnspan=3, sticky='w', padx=4)
+
+        ttk.Label(aff, text='视频加分冷却（秒）').grid(row=6, column=0, sticky='w', padx=4, pady=3)
+        self.var_aff_video_cool = tk.StringVar(value='60')
+        ttk.Entry(aff, textvariable=self.var_aff_video_cool, width=8).grid(
+            row=6, column=1, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='同一玩家两次视频加分之间至少隔多久',
+                  foreground='#888888').grid(row=6, column=2, columnspan=3, sticky='w', padx=4)
+
+        ttk.Label(aff, text='每日首次额外加分').grid(row=7, column=0, sticky='w', padx=4, pady=3)
+        self.var_aff_daily_gain = tk.StringVar(value='1')
+        ttk.Entry(aff, textvariable=self.var_aff_daily_gain, width=8).grid(
+            row=7, column=1, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='每天第一次互动（聊天 / 点歌 / 视频）额外加多少',
+                  foreground='#888888').grid(row=7, column=2, columnspan=3, sticky='w', padx=4)
+
+        ttk.Label(aff, text='签到档位数').grid(row=8, column=0, sticky='w', padx=4, pady=3)
+        self.var_aff_tier_count = tk.StringVar(value='0')
+        ttk.Entry(aff, textvariable=self.var_aff_tier_count, width=8).grid(
+            row=8, column=1, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='0 = 自动（按上限划分）；填正整数则手动指定档数',
+                  foreground='#888888').grid(row=8, column=2, columnspan=3, sticky='w', padx=4)
+
+        ttk.Label(aff, text='签到最高档加成（%）').grid(row=9, column=0, sticky='w', padx=4, pady=3)
+        self.var_misc_checkin_aff_boost = tk.StringVar(value='100')
+        ttk.Entry(aff, textvariable=self.var_misc_checkin_aff_boost, width=8).grid(
+            row=9, column=1, sticky='w', padx=4, pady=3)
+        ttk.Label(aff, text='最低档 0%，最高档按这个比例多给金币和物品（默认 100 = 翻倍），'
+                            '中间档按档位线性递增；0 = 不按好感度加成',
+                  foreground='#888888').grid(row=9, column=2, columnspan=3, sticky='w', padx=4)
+
         # ---------------- 每日签到 ----------------
         ck = ttk.LabelFrame(
             sc.inner, text='每日签到（玩家发 [提示词]签到 → 每天一次，发奖励）', padding=8)
@@ -3342,6 +3419,20 @@ class AiPlayerGUI:
             self.var_misc_qqbind_off_text.set(getattr(misc, 'qqBindOffText', '') or '')
             self.var_misc_help_link.set(getattr(misc, 'helpLink', '') or '')
             self.var_misc_help_link_text.set(getattr(misc, 'helpLinkText', '') or '')
+            self.var_misc_checkin_aff_boost.set(
+                str(getattr(misc, 'checkinAffinityBoostPercent', 100)))
+            aff = getattr(cfg, 'affinity', None)
+            if aff is not None:
+                self.var_aff_enabled.set(bool(getattr(aff, 'enabled', True)))
+                self.var_aff_max.set(str(getattr(aff, 'maxScore', 1000)))
+                self.var_aff_chat_min.set(str(getattr(aff, 'chatGainMin', 1)))
+                self.var_aff_chat_max.set(str(getattr(aff, 'chatGainMax', 3)))
+                self.var_aff_chat_cool.set(str(getattr(aff, 'chatCooldownSeconds', 300)))
+                self.var_aff_song_gain.set(str(getattr(aff, 'songGain', 2)))
+                self.var_aff_video_gain.set(str(getattr(aff, 'videoGain', 2)))
+                self.var_aff_video_cool.set(str(getattr(aff, 'videoCooldownSeconds', 60)))
+                self.var_aff_daily_gain.set(str(getattr(aff, 'dailyGain', 1)))
+                self.var_aff_tier_count.set(str(getattr(aff, 'tierCount', 0)))
             st = getattr(cfg, 'storage', None)
             if st is not None:
                 self.var_storage_mode.set('mysql' if str(getattr(st, 'mode', 'local')) == 'mysql'
@@ -3698,6 +3789,24 @@ class AiPlayerGUI:
         misc.checkinMoneyMin = self._parse_int(self.var_misc_checkin_money_min.get(), 100)
         misc.checkinMoneyMax = self._parse_int(self.var_misc_checkin_money_max.get(), 300)
         misc.checkinStreakBonus = self._parse_int(self.var_misc_checkin_streak_bonus.get(), 0)
+        misc.checkinAffinityBoostPercent = self._parse_int(
+            self.var_misc_checkin_aff_boost.get(), 100)
+        aff = getattr(cfg, 'affinity', None)
+        if aff is not None:
+            aff.enabled = bool(self.var_aff_enabled.get())
+            aff.maxScore = self._parse_int(self.var_aff_max.get(), 1000)
+            aff.chatGainMin = self._parse_int(self.var_aff_chat_min.get(), 1)
+            aff.chatGainMax = self._parse_int(self.var_aff_chat_max.get(), 3)
+            aff.chatCooldownSeconds = self._parse_int(self.var_aff_chat_cool.get(), 300)
+            aff.songGain = self._parse_int(self.var_aff_song_gain.get(), 2)
+            aff.videoGain = self._parse_int(self.var_aff_video_gain.get(), 2)
+            aff.videoCooldownSeconds = self._parse_int(self.var_aff_video_cool.get(), 60)
+            aff.dailyGain = self._parse_int(self.var_aff_daily_gain.get(), 1)
+            aff.tierCount = self._parse_int(self.var_aff_tier_count.get(), 0)
+            try:
+                aff.validate()
+            except Exception:  # noqa: BLE001
+                pass
         misc.checkinItem = self.var_misc_checkin_item.get().strip()
         misc.checkinItemCount = self._parse_int(self.var_misc_checkin_item_count.get(), 1)
         misc.checkinMoneyCmd = self.var_misc_checkin_money_cmd.get().strip()

@@ -75,7 +75,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - Python 改动至少过一遍 `python -m py_compile aafm_py/*.py`。
 - **只改 `aafm_py/` 的 bug 修复不需要重打 jar**；改了 `mc-song-mod/src/**` 或 `fabric.mod.json` 才需要。
 - jar 名格式：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
-- **版本号用语义化（SemVer）**：项目当前 `v0.4.4`；Mod 当前 `0.3.10-fixed`（v0.4.x 只改 Python / 文档，Mod 没重打，跟着改 Mod 版本或重打 jar 才算数，改的话同步 `mc-song-mod/gradle.properties`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- **版本号用语义化（SemVer）**：项目当前 `v0.4.5`；Mod 当前 `0.3.10-fixed`（v0.4.x 只改 Python / 文档，Mod 没重打，跟着改 Mod 版本或重打 jar 才算数，改的话同步 `mc-song-mod/gradle.properties`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
 - **文档位置**：除 `README.md` / `README_EN.md` 外的 `.md` 一律放 `docs/`；`AGENTS.md` 例外，必须留在根目录（Claude Code / Codex 只从根目录自动加载）。`docs/` 里的文档引用项目其它目录时用 `../` 前缀。
 
 ## 四、几个人肉踩过的坑（别重犯）
@@ -95,13 +95,13 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 
 - 点歌默认**谁点谁听**（机器人 `/msg` 私聊 + Mod `onlyMySong`）。
 - 帮助 / 好感度私聊或公屏回复都**不能包含半角 `[点歌]`**（会把 Mod 骗去点歌），统一用 `【点歌】`。
-- 好感度默认：聊天 +1 / 5 分钟、点歌 +2 / 1 分钟、每日首次 +1；数据在 `affinity.json`。
+- 好感度默认（v0.4.5）：聊天随机 +1~3 / 5 分钟、点歌 +2 / 1 分钟、视频推荐 +2 / 1 分钟（仅游戏内请求，QQ 侧不算）、每日首次额外 +1；上限 `affinity.maxScore` 默认 1000（0 = 不限，到顶不再涨）；等级名仍是固定阈值 `affinity.LEVELS`。签到按性格档位：档数 = `affinity.tierCount`（0 = 自动：上限 ≤100 → 5 档、≤1000 → 10 档、更大每 10 分一档如 10000 → 1000 档），最低档 0%、最高档 = `misc.checkinAffinityBoostPercent`（默认 100 = 金币与物品翻倍），中间线性递增；数据在 `data.db` 的 affinity 表（含 `lastVideoAt`/`videos`）。
 - 视频推荐默认**发公屏**、来源**番剧追番榜**、**全服共用** 30 秒冷却；冷却过后再点要**换一批新的**（先避开刚推过的 id）。文案都在「杂项」页。
 - 视频来源**五选一**（`config.misc.videoSource`：`anime` / `home` / `hot` / `rank` / `fav`），GUI 的 `_VIDEO_SOURCE_KEYS/_LABELS` 顺序必须和 `config.VIDEO_SOURCES` 一致。选 `fav` 时靠 `misc.biliCookie`（整条 Cookie 或只填 `SESSDATA` 值都行，`bilibili.cookie_header` 会归一化）+ `misc.biliFavMediaId`，`tick`/推荐线程里**不要**偷偷换成别的来源（用户要求只能二选一）。
 - `bilibili.py` 用一个**共享 httpx.Client**（保留 cookie）：首页推荐必须先 `_warm()` 访问一次 `https://www.bilibili.com/` 拿 `buvid3`，否则直接干调会 `-412 request was banned`；该接口 `ps` 只能 12（`ps=30` 会 `-400 请求错误`），一次返回 30 条。收藏夹用 `x/v3/fav/resource/list`（`order=mtime`）**随机翻页** 2 页凑池子，失效条目（`attr` 位 / 标题含「已失效」）要跳过。
 - 群发命令（GUI「杂项」页）：输入命令模板，对在线玩家执行；含 `{player}` 时逐个替换，不含时只执行一次；每个玩家之间有间隔（默认 0.5 秒）；自触发防线照旧要记 `_remember_sent`。
 - 「每日数据」一律走 `aafm_py/dailydb.py`（SQLite `daily.db`）：当天幸运值**第一次查询时随机定下来就落库**（别再用「日期+名字」现算，重启会变），签到记录也在这里。跨天由 `ensure_day()` 做「备份 → 删除 → 重建」，旧库进 `db_backup/db_backup_<时间>.db`，`player_stats`（连签/累计）要带到新库，不然连签会断。`tick` 里每秒调一次 `_maybe_daily_rotate()`。
-- 每日签到（`[提示词]签到`）默认：金币在 `[最少, 最多]` 随机 + 连签加成，物品默认不给；发奖励靠配置里那**两行命令**（`{player} {value} {item} {count}`），命令不写 `/` 会自动补，长度按整条命令算（≤250）。
+- 每日签到（`[提示词]签到`）默认：金币在 `[最少, 最多]` 随机 + 连签加成，物品默认不给；再按好感度档位放大金币与物品（数量 `round(base * (100 + pct) / 100)`，`pct` 由 `affinity.tier_boost_percent` 算）；发奖励靠配置里那**两行命令**（`{player} {value} {item} {count}`），命令不写 `/` 会自动补，长度按整条命令算（≤250）；文案新增 `{tier}` / `{tiers}` / `{affinity}` / `{affinity_boost}` 占位符。
 - 「今日幸运值 / 视频推荐 / 签到 / 帮助 / 好感度」都认**提示词**（`ai_config.triggerRegex`），不是 `[点歌]`。
 
 ## 六、界面与工具（v0.3.6 起）

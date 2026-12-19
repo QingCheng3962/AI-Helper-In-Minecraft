@@ -3,8 +3,10 @@
 
 设计要点：
 - 数据存本地 SQLite data.db 的 affinity 表（v0.3.6-26.11.14 起；老的 affinity.json 会自动迁移）；
-- 每次加分都有**冷却**（聊天默认 5 分钟才 +1），避免刷屏刷分；
+- 每次加分都有**冷却**（聊天默认 5 分钟才加一次），避免刷屏刷分；
 - 每天第一次互动额外 +1（``lastDay``）；
+- 好感度可设上限（``max_score``），达到上限后不再增长；
+- 按分数/上限划分档位（``tier_for`` / ``tier_boost_percent``），每日签到按档位提升金币与物品数量；
 - 分数 → 等级/称号，供 ``[触发词]好感度`` 查询。
 
 这个模块只负责存取，不知道聊天/命令长什么样（方便单独测试）。
@@ -32,7 +34,67 @@ LEVELS: List[Tuple[int, str, str]] = [
 DEFAULT_CHAT_GAIN = 1
 DEFAULT_CHAT_COOLDOWN = 300
 DEFAULT_SONG_GAIN = 2
+DEFAULT_VIDEO_GAIN = 2
 DEFAULT_DAILY_GAIN = 1
+
+
+def tier_count_for(max_score: int, override: int = 0) -> int:
+    """好感度档位数量（签到奖励按档位提升）。
+
+    - ``override`` > 0 时直接用（1~2000）；
+    - 否则按上限自动划分：上限 ≤100 → 5 档；≤1000 → 10 档；更大 → 每 10 分一档
+      （10000 → 1000 档），最多 2000 档；上限为 0（不限）时按 1000 参考值算。
+    """
+    try:
+        override = int(override or 0)
+    except (TypeError, ValueError):
+        override = 0
+    if override > 0:
+        return max(1, min(override, 2000))
+    m = int(max_score or 0)
+    if m <= 0:
+        m = 1000
+    if m <= 100:
+        n = 5
+    elif m <= 1000:
+        n = 10
+    else:
+        n = m // 10
+    return max(1, min(int(n), 2000))
+
+
+def tier_for(score: int, max_score: int, override: int = 0) -> Tuple[int, int]:
+    """分数 → (第几档 1..N, 总档数 N)；分数会夹在 [0, 上限] 内。"""
+    n = tier_count_for(max_score, override)
+    m = int(max_score or 0)
+    if m <= 0:
+        m = 1000
+    try:
+        s = int(score or 0)
+    except (TypeError, ValueError):
+        s = 0
+    s = max(0, min(s, m))
+    if n <= 1:
+        return 1, 1
+    idx = s * n // m + 1
+    return min(n, max(1, int(idx))), n
+
+
+def tier_boost_percent(score: int, max_score: int, override: int = 0,
+                       boost_percent: int = 100) -> Tuple[int, int, int]:
+    """分数 → (当前档 1..N, 总档数 N, 加成百分比 0..boost_percent)。
+
+    最低档 0%，最高档 = ``boost_percent``%，中间按档位线性递增。
+    """
+    tier, tiers = tier_for(score, max_score, override)
+    try:
+        boost_percent = max(0, int(boost_percent or 0))
+    except (TypeError, ValueError):
+        boost_percent = 0
+    if tiers <= 1 or boost_percent <= 0:
+        return tier, tiers, 0
+    pct = int(round(boost_percent * (tier - 1) / (tiers - 1)))
+    return tier, tiers, max(0, min(boost_percent, pct))
 
 
 class AffinityStore:
@@ -83,6 +145,8 @@ class AffinityStore:
         entry.setdefault('songs', 0)
         entry.setdefault('lastChatAt', 0.0)
         entry.setdefault('lastSongAt', 0.0)
+        entry.setdefault('lastVideoAt', 0.0)
+        entry.setdefault('videos', 0)
         entry.setdefault('lastDay', '')
         entry.setdefault('updated', 0.0)
         return entry
@@ -115,6 +179,7 @@ class AffinityStore:
             score = int(entry.get('score') or 0)
             chats = int(entry.get('chats') or 0)
             songs = int(entry.get('songs') or 0)
+            videos = int(entry.get('videos') or 0)
         level, blurb, nxt = self.level_for(score)
         return {
             'name': str(name or ''),
@@ -125,6 +190,7 @@ class AffinityStore:
             'toNext': (nxt - score) if nxt is not None else 0,
             'chats': chats,
             'songs': songs,
+            'videos': videos,
         }
 
     def top(self, n: int = 5) -> List[Dict[str, Any]]:
@@ -143,11 +209,13 @@ class AffinityStore:
     # ------------------------------------------------------------------
     def add(self, name: str, amount: int, reason: str = 'chat',
             cooldown: float = 0.0,
-            daily_bonus: int = DEFAULT_DAILY_GAIN) -> Optional[int]:
+            daily_bonus: int = DEFAULT_DAILY_GAIN,
+            max_score: int = 0) -> Optional[int]:
         """加好感度。
 
         ``cooldown`` > 0 时，同一 ``reason`` 在冷却内**不重复加**（返回 None）。
         ``daily_bonus`` 是「每天第一次互动」的额外加分（当天只加一次）。
+        ``max_score`` > 0 时分数不会超过这个上限（到顶后仍返回当前分数）。
         返回加完后的分数（被冷却挡掉则返回 None）。
         """
         key = str(name or '').strip()
@@ -159,7 +227,8 @@ class AffinityStore:
             entry = self._entry(key)
             snapshot = copy.deepcopy(entry)
             if cooldown > 0:
-                field = 'lastChatAt' if reason == 'chat' else ('lastSongAt' if reason == 'song' else '')
+                field = {'chat': 'lastChatAt', 'song': 'lastSongAt',
+                         'video': 'lastVideoAt'}.get(reason, '')
                 if field:
                     if now - float(entry.get(field) or 0.0) < cooldown:
                         return None
@@ -168,11 +237,17 @@ class AffinityStore:
             if daily_bonus and entry.get('lastDay') != today:
                 gain += int(daily_bonus)
                 entry['lastDay'] = today
-            entry['score'] = max(0, int(entry.get('score') or 0) + gain)
+            score = max(0, int(entry.get('score') or 0) + gain)
+            cap = int(max_score or 0)
+            if cap > 0:
+                score = min(score, cap)
+            entry['score'] = score
             if reason == 'chat':
                 entry['chats'] = int(entry.get('chats') or 0) + 1
             elif reason == 'song':
                 entry['songs'] = int(entry.get('songs') or 0) + 1
+            elif reason == 'video':
+                entry['videos'] = int(entry.get('videos') or 0) + 1
             entry['updated'] = now
             score = int(entry['score'])
             try:

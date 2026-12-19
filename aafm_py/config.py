@@ -977,26 +977,43 @@ class SongConfig:
 
 @dataclass
 class AffinityConfig:
-    """好感度（``[触发词]好感度`` 查询）。
+    """好感度（``[触发词]好感度`` 查询；v0.4.5 起影响每日签到档位）。
 
     - ``enabled``             : 总开关。
-    - ``chatGain``            : 和机器人聊天一次加多少分。
+    - ``maxScore``            : 好感度上限（0 = 不限）；到上限后不再增长。
+    - ``chatGainMin/Max``     : 和机器人聊天一次随机加多少分（默认 1~3）。
     - ``chatCooldownSeconds`` : 聊天加分的冷却（秒），防止刷屏刷分。
-    - ``songGain``            : 点歌成功一次加多少分（点歌本身有节流，不再另设冷却）。
+    - ``songGain``            : 点歌成功一次加多少分（点歌本身有节流，冷却 60 秒）。
+    - ``videoGain``           : 视频推荐成功一次加多少分（默认 2）。
+    - ``videoCooldownSeconds``: 视频推荐加分的冷却（秒，默认 60）。
     - ``dailyGain``           : 每天第一次互动额外加多少分。
+    - ``tierCount``           : 签到档位数（0 = 按上限自动：≤100 → 5 档，≤1000 → 10 档，
+                                更大每 10 分一档如 10000 → 1000 档）。
     """
     enabled: bool = True
-    chatGain: int = 1
+    maxScore: int = 1000
+    chatGainMin: int = 1
+    chatGainMax: int = 3
     chatCooldownSeconds: int = 300
     songGain: int = 2
+    videoGain: int = 2
+    videoCooldownSeconds: int = 60
     dailyGain: int = 1
+    tierCount: int = 0
 
     def validate(self) -> None:
         self.enabled = bool(self.enabled)
-        self.chatGain = _clamp_int(self.chatGain, 0, 100)
+        self.maxScore = _clamp_int(self.maxScore, 0, 1_000_000)
+        self.chatGainMin = _clamp_int(self.chatGainMin, 0, 100)
+        self.chatGainMax = _clamp_int(self.chatGainMax, 0, 100)
+        if self.chatGainMax < self.chatGainMin:
+            self.chatGainMin, self.chatGainMax = self.chatGainMax, self.chatGainMin
         self.chatCooldownSeconds = _clamp_int(self.chatCooldownSeconds, 0, 86400)
         self.songGain = _clamp_int(self.songGain, 0, 100)
+        self.videoGain = _clamp_int(self.videoGain, 0, 100)
+        self.videoCooldownSeconds = _clamp_int(self.videoCooldownSeconds, 0, 86400)
         self.dailyGain = _clamp_int(self.dailyGain, 0, 100)
+        self.tierCount = _clamp_int(self.tierCount, 0, 2000)
 
 
 # 视频推荐来源（GUI「杂项」页的下拉框按这个顺序 + `_VIDEO_SOURCE_KEYS` 对应）
@@ -1061,6 +1078,9 @@ class MiscConfig:
     checkinItemCount: int = 1
     # 连签每多一天，额外多给多少金钱（0 = 不额外给）
     checkinStreakBonus: int = 0
+    # 好感度档位对签到的加成：最低档 0%，最高档 = 这个百分比（默认 100 = 最高档金币/物品翻倍），
+    # 中间档按档位线性递增；好感度上限与档位数在 affinity 段配置
+    checkinAffinityBoostPercent: int = 100
     # 发放命令（两行，各一条）：{player} 玩家、{value} 金钱、{item} 物品 id、{count} 物品数量
     checkinMoneyCmd: str = 'eco give {player} {value}'
     checkinItemCmd: str = 'give {player} {item} {count}'
@@ -1198,6 +1218,8 @@ class MiscConfig:
         self.checkinItem = str(self.checkinItem or '').strip()
         self.checkinItemCount = _clamp_int(self.checkinItemCount, 0, 9999)
         self.checkinStreakBonus = _clamp_int(self.checkinStreakBonus, 0, 1_000_000)
+        self.checkinAffinityBoostPercent = _clamp_int(
+            self.checkinAffinityBoostPercent, 0, 1000)
         self.checkinMoneyCmd = (str(self.checkinMoneyCmd or '').strip()
                                 or 'eco give {player} {value}')
         self.checkinItemCmd = (str(self.checkinItemCmd or '').strip()

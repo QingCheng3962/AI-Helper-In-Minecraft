@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .ai_player import AiPlayer, _BRACKET_LITERAL, _compile_trigger, _split_top_level_commas
-from .affinity import AffinityStore
+from .affinity import AffinityStore, tier_boost_percent
 from .dailydb import DailyDB
 from . import dbbackend, docbook, hud, storage
 from .bot_engine import BotEngine, BASE_DIR, SendResult
@@ -3245,6 +3245,8 @@ class Controller:
             self._reply_to(player, cfg.videoFailText.replace('{player}', player), private)
             return
         seen[seen_key] = (used + [str(x.get('id')) for x in items])[-60:]
+        # 好感度：视频推荐成功 +N（只有真实玩家名才算；QQ 侧请求不算）
+        self._grant_video_affinity(player)
         head = (cfg.videoTitle.replace('{player}', player)
                 .replace('{count}', str(len(items)))
                 .replace('{source}', cfg.source_name()))
@@ -3377,7 +3379,27 @@ class Controller:
             item, count = (cfg.checkinItem or '').strip(), int(cfg.checkinItemCount or 0)
             if not item or count <= 0:
                 item, count = '', 0
-            meta.update(money=money, item=item, count=count, streak=streak, total=total)
+            # 好感度档位加成：最低档 0%，最高档 = checkinAffinityBoostPercent%
+            tier, tiers, boost_pct, affinity_score = 1, 1, 0, 0
+            aff_cfg = getattr(self.config, 'affinity', None)
+            aff_store = getattr(self, 'affinity', None)
+            boost_cfg = int(getattr(cfg, 'checkinAffinityBoostPercent', 0) or 0)
+            if (aff_cfg is not None and getattr(aff_cfg, 'enabled', False)
+                    and aff_store is not None and boost_cfg > 0):
+                try:
+                    affinity_score = int(aff_store.score(player) or 0)
+                    tier, tiers, boost_pct = tier_boost_percent(
+                        affinity_score, getattr(aff_cfg, 'maxScore', 0),
+                        getattr(aff_cfg, 'tierCount', 0), boost_cfg)
+                except Exception:  # noqa: BLE001
+                    tier, tiers, boost_pct, affinity_score = 1, 1, 0, 0
+            if boost_pct > 0:
+                money = int(round(money * (100 + boost_pct) / 100.0))
+                if count > 0:
+                    count = max(1, int(round(count * (100 + boost_pct) / 100.0)))
+            meta.update(money=money, item=item, count=count, streak=streak, total=total,
+                        affinity=affinity_score, tier=tier, tiers=tiers,
+                        affinityBoost=boost_pct)
             plans = []
             for kind, enabled, template in (
                     ('money', money > 0, cfg.checkinMoneyCmd),
@@ -3450,7 +3472,11 @@ class Controller:
                 .replace('{count}', str(count))
                 .replace('{items}', f' + {items_txt}' if items_txt else '')
                 .replace('{streak}', str(info['streak']))
-                .replace('{total}', str(info['total'])))
+                .replace('{total}', str(info['total']))
+                .replace('{affinity}', str(meta.get('affinity', 0)))
+                .replace('{tier}', str(meta.get('tier', 1)))
+                .replace('{tiers}', str(meta.get('tiers', 1)))
+                .replace('{affinity_boost}', str(meta.get('affinityBoost', 0))))
         say(text.replace('{reward_status}', status) if '{reward_status}' in text else text + ' ' + status)
         if cfg.fortuneEnabled:
             fortune = self._fortune_text(player)
@@ -3609,23 +3635,69 @@ class Controller:
             self._reply_to(asker, '【好感度】这个功能没开（服主可在 config.json 的 affinity 段打开）',
                            private)
             return
-        info = self.affinity.info(target)
-        tail = '已经是最高档啦' if info['next'] is None else f"距离下一档还差 {info['toNext']} 点"
-        self._reply_to(asker, f"【好感度】{info['name']}：{info['score']} 分"
-                              f"（{info['level']}，{info['blurb']}）— {tail}", private)
+        try:
+            info = self.affinity.info(target)
+            tail = '已经是最高档啦' if info['next'] is None else f"距离下一档还差 {info['toNext']} 点"
+            bonus = ''
+            misc = getattr(self.config, 'misc', None)
+            boost_cfg = int(getattr(misc, 'checkinAffinityBoostPercent', 0) or 0) if misc else 0
+            if cfg is not None and cfg.enabled and boost_cfg > 0:
+                tier, tiers, pct = tier_boost_percent(
+                    info['score'], getattr(cfg, 'maxScore', 0),
+                    getattr(cfg, 'tierCount', 0), boost_cfg)
+                if tiers > 1:
+                    bonus = f'；签到档位 {tier}/{tiers}' + (f'（金币/物品 +{pct}%）' if pct > 0 else '')
+            self._reply_to(asker, f"【好感度】{info['name']}：{info['score']} 分"
+                                  f"（{info['level']}，{info['blurb']}）— {tail}{bonus}", private)
+        except Exception:  # noqa: BLE001
+            self._reply_to(asker, '【好感度】查询失败，请稍后再试', private)
+            return
         self._post_ui({'kind': 'log', 'level': 'info',
                        'message': f"[好感度] {asker} 查询了 {info['name']}："
                                   f"{info['score']}（{info['level']}）"})
 
+    def _grant_video_affinity(self, player: str) -> None:
+        """视频推荐成功 → 给点视频的玩家加好感度（默认 +2，60 秒冷却）。"""
+        try:
+            cfg = getattr(self.config, 'affinity', None)
+            store = getattr(self, 'affinity', None)
+            if cfg is None or store is None or not cfg.enabled:
+                return
+            gain = int(getattr(cfg, 'videoGain', 0) or 0)
+            name = self._msg_name(player)
+            if gain <= 0 or not name:
+                return
+            before = store.score(str(name))
+            after = store.add(str(name), gain, 'video',
+                              cooldown=int(getattr(cfg, 'videoCooldownSeconds', 60) or 0),
+                              daily_bonus=cfg.dailyGain,
+                              max_score=getattr(cfg, 'maxScore', 0))
+            if after is not None and after != before:
+                self._post_ui({'kind': 'log', 'level': 'info',
+                               'message': f'[好感度] {name} 视频推荐 +{after - before} → {after}'})
+            elif store.last_error:
+                self._post_ui({'kind': 'log', 'level': 'warn',
+                               'message': f'[好感度] {name} 保存失败：{store.last_error}'})
+        except Exception:  # noqa: BLE001
+            pass
+
     def _on_ai_replied(self, player: Optional[str]) -> None:
-        """AI 回了话 → 给这个玩家加好感度（有冷却，防刷屏刷分）。"""
+        """AI 回了话 → 给这个玩家加好感度（随机 1~3，有冷却，防刷屏刷分）。"""
         cfg = getattr(self.config, 'affinity', None)
         if cfg is None or not cfg.enabled or not player:
             return
+        lo = int(getattr(cfg, 'chatGainMin', 0) or 0)
+        hi = int(getattr(cfg, 'chatGainMax', lo) or 0)
+        if hi < lo:
+            lo, hi = hi, lo
+        gain = random.randint(lo, hi) if hi > lo else lo
+        if gain <= 0:
+            return
         before = self.affinity.score(player)
-        after = self.affinity.add(str(player), cfg.chatGain, 'chat',
+        after = self.affinity.add(str(player), gain, 'chat',
                                   cooldown=cfg.chatCooldownSeconds,
-                                  daily_bonus=cfg.dailyGain)
+                                  daily_bonus=cfg.dailyGain,
+                                  max_score=getattr(cfg, 'maxScore', 0))
         if after is not None and after != before:
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[好感度] {player} +{after - before} → {after}'})
@@ -4348,11 +4420,13 @@ class Controller:
         try:
             cfg = getattr(self.config, 'affinity', None)
             if cfg is not None and cfg.enabled and cfg.songGain > 0 and self._msg_name(who):
+                before = self.affinity.score(str(who))
                 after = self.affinity.add(str(who), cfg.songGain, 'song',
-                                          cooldown=60, daily_bonus=cfg.dailyGain)
-                if after is not None:
+                                          cooldown=60, daily_bonus=cfg.dailyGain,
+                                          max_score=getattr(cfg, 'maxScore', 0))
+                if after is not None and after != before:
                     self._post_ui({'kind': 'log', 'level': 'info',
-                                   'message': f'[好感度] {who} 点歌 +{cfg.songGain} → {after}'})
+                                   'message': f'[好感度] {who} 点歌 +{after - before} → {after}'})
                 elif self.affinity.last_error:
                     self._post_ui({'kind': 'log', 'level': 'warn',
                                    'message': f'[好感度] {who} 保存失败：{self.affinity.last_error}'})
