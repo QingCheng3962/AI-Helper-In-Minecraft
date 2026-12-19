@@ -1146,7 +1146,7 @@ class AiPlayerGUI:
                   foreground='#888888').grid(row=3, column=1, columnspan=2, sticky='w', padx=4)
         luck.columnconfigure(1, weight=1)
 
-        # ---------------- 好感度（v0.4.5：聊天随机加分 / 点歌·视频加分 / 上限与签到档位） ----------------
+        # ---------------- 好感度（v0.4.4：聊天随机加分 / 点歌·视频加分 / 上限与签到档位） ----------------
         aff = ttk.LabelFrame(
             sc.inner, text='好感度（玩家发 [提示词]好感度 查询；上限决定每日签到奖励档位）', padding=8)
         aff.pack(fill='x', pady=(8, 0))

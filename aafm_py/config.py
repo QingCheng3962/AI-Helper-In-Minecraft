@@ -977,7 +977,7 @@ class SongConfig:
 
 @dataclass
 class AffinityConfig:
-    """好感度（``[触发词]好感度`` 查询；v0.4.5 起影响每日签到档位）。
+    """好感度（``[触发词]好感度`` 查询；v0.4.4 起影响每日签到档位）。
 
     - ``enabled``             : 总开关。
     - ``maxScore``            : 好感度上限（0 = 不限）；到上限后不再增长。

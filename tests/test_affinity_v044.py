@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v0.4.5：好感度上限 / 档位与签到加成、聊天随机加分、视频推荐加分。"""
+"""v0.4.4：好感度上限 / 档位与签到加成、聊天随机加分、视频推荐加分。"""
 from __future__ import annotations
 
 import json

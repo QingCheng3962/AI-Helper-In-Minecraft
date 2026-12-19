@@ -16,6 +16,13 @@
 
 > 这个文件是**硬性约束**，做任何改动前先读一遍。人类贡献者也可以参考。
 
+## 〇、不懂就问，不自己乱改乱猜（硬性，最高优先级）
+
+- **不懂的地方必须问用户**：需求、规则、数值、交互、文案、入口位置、数据归属、涉及哪个工程 / jar / 路径看不懂，或存在多种合理做法时，**先停下来问用户**（给出选项 + 取舍 + 推荐），禁止按自己的猜测直接改。
+- **禁止擅自扩大改动范围**，禁止「先做了再说」；没弄懂的需求宁可先问、先不做。
+- **版本号只有用户明确要求时才改**（README / installer / package.json / package-lock / pom.xml / plugin.yml / 测试文件名等全部位置同步改）；用户没提版本号就保持当前版本，**不要自己顺手升级版本**（当前项目版本 `v0.4.4`）。
+- 不确定实现方案时，说明 2~3 个方案的取舍，让用户确认后再动手。
+
 ## 多端同步（硬性）
 
 - Thinker、CustomThinker.exe、jar 三端功能同步：
@@ -26,12 +33,12 @@
 
 ## 不确定就问
 
-- 需求、代码、版本、路径、行为看不懂时，先问用户，禁止自行猜测推进。
-- 不确定的实现方案先说明取舍，让用户确认后再改。
+见上文「〇、不懂就问，不自己乱改乱猜（硬性，最高优先级）」。
 
-## 安装包内置 SnowLuma
+## 客户端打包 / 内置 SnowLuma（用户要求，自 2026-12-19 起）
 
-- 安装包同时内置 `D:\SnowLuma-v1.14.22-win-x64` 的 SnowLuma 到 `SnowLuma/`。
+- **直接打包成双击就能运行的 exe，不再走安装向导**（不要「选择安装目录 → 释放文件 → 建快捷方式」那套安装流程）。
+- 打包时把 SnowLuma 内置进去；SnowLuma 源目录在 `D:\SnowLuma-v1.14.22-win-x64`，放 `SnowLuma/`。
 - 不打包 SnowLuma 的 config / logs / data / cache，避免携带账号和用户数据。
 
 ## 一、Git 工作流（最重要）
@@ -75,7 +82,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - Python 改动至少过一遍 `python -m py_compile aafm_py/*.py`。
 - **只改 `aafm_py/` 的 bug 修复不需要重打 jar**；改了 `mc-song-mod/src/**` 或 `fabric.mod.json` 才需要。
 - jar 名格式：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
-- **版本号用语义化（SemVer）**：项目当前 `v0.4.5`；Mod 当前 `0.3.10-fixed`（v0.4.x 只改 Python / 文档，Mod 没重打，跟着改 Mod 版本或重打 jar 才算数，改的话同步 `mc-song-mod/gradle.properties`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- **版本号用语义化（SemVer）**：项目当前 `v0.4.4`；Mod 当前 `0.3.10-fixed`（v0.4.x 只改 Python / 文档，Mod 没重打，跟着改 Mod 版本或重打 jar 才算数，改的话同步 `mc-song-mod/gradle.properties`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
 - **文档位置**：除 `README.md` / `README_EN.md` 外的 `.md` 一律放 `docs/`；`AGENTS.md` 例外，必须留在根目录（Claude Code / Codex 只从根目录自动加载）。`docs/` 里的文档引用项目其它目录时用 `../` 前缀。
 
 ## 四、几个人肉踩过的坑（别重犯）
@@ -95,7 +102,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 
 - 点歌默认**谁点谁听**（机器人 `/msg` 私聊 + Mod `onlyMySong`）。
 - 帮助 / 好感度私聊或公屏回复都**不能包含半角 `[点歌]`**（会把 Mod 骗去点歌），统一用 `【点歌】`。
-- 好感度默认（v0.4.5）：聊天随机 +1~3 / 5 分钟、点歌 +2 / 1 分钟、视频推荐 +2 / 1 分钟（仅游戏内请求，QQ 侧不算）、每日首次额外 +1；上限 `affinity.maxScore` 默认 1000（0 = 不限，到顶不再涨）；等级名仍是固定阈值 `affinity.LEVELS`。签到按性格档位：档数 = `affinity.tierCount`（0 = 自动：上限 ≤100 → 5 档、≤1000 → 10 档、更大每 10 分一档如 10000 → 1000 档），最低档 0%、最高档 = `misc.checkinAffinityBoostPercent`（默认 100 = 金币与物品翻倍），中间线性递增；数据在 `data.db` 的 affinity 表（含 `lastVideoAt`/`videos`）。
+- 好感度默认（v0.4.4）：聊天随机 +1~3 / 5 分钟、点歌 +2 / 1 分钟、视频推荐 +2 / 1 分钟（仅游戏内请求，QQ 侧不算）、每日首次额外 +1；上限 `affinity.maxScore` 默认 1000（0 = 不限，到顶不再涨）；等级名仍是固定阈值 `affinity.LEVELS`。签到按性格档位：档数 = `affinity.tierCount`（0 = 自动：上限 ≤100 → 5 档、≤1000 → 10 档、更大每 10 分一档如 10000 → 1000 档），最低档 0%、最高档 = `misc.checkinAffinityBoostPercent`（默认 100 = 金币与物品翻倍），中间线性递增；数据在 `data.db` 的 affinity 表（含 `lastVideoAt`/`videos`）。
 - 视频推荐默认**发公屏**、来源**番剧追番榜**、**全服共用** 30 秒冷却；冷却过后再点要**换一批新的**（先避开刚推过的 id）。文案都在「杂项」页。
 - 视频来源**五选一**（`config.misc.videoSource`：`anime` / `home` / `hot` / `rank` / `fav`），GUI 的 `_VIDEO_SOURCE_KEYS/_LABELS` 顺序必须和 `config.VIDEO_SOURCES` 一致。选 `fav` 时靠 `misc.biliCookie`（整条 Cookie 或只填 `SESSDATA` 值都行，`bilibili.cookie_header` 会归一化）+ `misc.biliFavMediaId`，`tick`/推荐线程里**不要**偷偷换成别的来源（用户要求只能二选一）。
 - `bilibili.py` 用一个**共享 httpx.Client**（保留 cookie）：首页推荐必须先 `_warm()` 访问一次 `https://www.bilibili.com/` 拿 `buvid3`，否则直接干调会 `-412 request was banned`；该接口 `ps` 只能 12（`ps=30` 会 `-400 请求错误`），一次返回 30 条。收藏夹用 `x/v3/fav/resource/list`（`order=mtime`）**随机翻页** 2 页凑池子，失效条目（`attr` 位 / 标题含「已失效」）要跳过。
@@ -123,8 +130,8 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - **可切网络 MySQL（v0.3.11 起）**：连接层统一在 `aafm_py/dbbackend.py`，`storage.py` / `dailydb.py` / `quiz.py` 都只写 SQLite 方言 SQL，由它翻译成 MySQL 并加表前缀（`data_` / `daily_` / `quiz_`）；默认 `storage.mode=local`，行为与旧版完全一致。
   新增表/列时**改各模块的 DDL 常量**即可（连上会自动建表、`ALTER TABLE ADD COLUMN` 补列），别在业务代码里写 `IF NOT EXISTS` 之外的分支；MySQL 下 `TEXT` 不能做复合主键，用 `VARCHAR(n)`。
   远端空库会在首次连接时整表导入一次本地 `.db`（标记在 `aafm_import_state`），本地文件不删；连不上时本次回退本地并在日志记 `storage_error`。
-- 安装包构建：`python installer/build_installer.py [--no-napcat] [--verify]`；改了打包逻辑后至少跑一次 `--verify`（会静默安装到临时目录并导入全部模块自检）。
-  安装包产物在 `dist/installer/`，**不进仓库**，发布走 Release。
+- 客户端打包：`python installer/build_installer.py [--no-napcat] [--verify]`；**产物改为双击即运行的便携 exe（不需要安装向导），并内置 `D:\SnowLuma-v1.14.22-win-x64` 的 SnowLuma（不带 config / logs / data / cache）**；改了打包逻辑后至少跑一次 `--verify` 自检。
+  产物在 `dist/installer/`，**不进仓库**，发布走 Release。
 
 
 ## 八、v0.3.10 功能契约（本次新增）
