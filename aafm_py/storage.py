@@ -31,12 +31,15 @@ import sqlite3
 import threading
 import weakref
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import dbbackend
 
 #: 数据库文件名（放在项目根目录）
 DATA_FILE = 'data.db'
+
+#: QQ 绑定独立库文件名（本地模式单独存放，方便直接用 SQLite 工具查看/修改）
+BINDINGS_FILE = 'qq_bindings.db'
 
 #: 本库的表（MySQL 模式下统一加 data_ 前缀）
 DATA_TABLES = ('kv', 'affinity', 'prompt_templates', 'qq_accounts', 'qq_bindings',
@@ -57,6 +60,16 @@ SCHEMA = (
     ' qq TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL DEFAULT 0)',
     'CREATE TABLE IF NOT EXISTS qq_points ('
     ' player TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL DEFAULT 0)',
+    'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)',
+)
+
+#: QQ 绑定独立库（qq_bindings.db）的表与结构：明文列，方便手工查看/修改
+BINDINGS_TABLES = ('qq_bindings', 'meta')
+BINDINGS_SCHEMA = (
+    'CREATE TABLE IF NOT EXISTS qq_bindings ('
+    ' qq TEXT PRIMARY KEY, game_id TEXT NOT NULL DEFAULT \'\','
+    ' bound_at REAL NOT NULL DEFAULT 0, unbound_at REAL NOT NULL DEFAULT 0,'
+    ' nick TEXT NOT NULL DEFAULT \'\', updated REAL NOT NULL DEFAULT 0)',
     'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)',
 )
 
@@ -83,21 +96,23 @@ class Database:
     _instances = weakref.WeakValueDictionary()
     _instances_lock = threading.Lock()
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, tables: Sequence[str] = DATA_TABLES,
+                 schema: Sequence[str] = SCHEMA, prefix: str = dbbackend.PREFIX_DATA,
+                 scope: str = 'data'):
         self.path = os.path.abspath(path)
+        self.tables = tuple(tables)
         folder = os.path.dirname(self.path)
         if folder and not dbbackend.is_remote():
             os.makedirs(folder, exist_ok=True)
         self._lock = threading.RLock()
-        self._conn = dbbackend.connect(self.path, dbbackend.PREFIX_DATA, DATA_TABLES, timeout=15)
+        self._conn = dbbackend.connect(self.path, prefix, self.tables, timeout=15)
         with self._lock:
             if not dbbackend.is_remote():
                 self._conn.execute('PRAGMA journal_mode=WAL')
                 self._conn.execute('PRAGMA synchronous=NORMAL')
                 self._conn.execute('PRAGMA busy_timeout=15000')
-            dbbackend.ensure_schema(self._conn, SCHEMA, dbbackend.PREFIX_DATA, DATA_TABLES)
-            dbbackend.import_from_sqlite(self._conn, self.path, DATA_TABLES,
-                                         dbbackend.PREFIX_DATA, 'data')
+            dbbackend.ensure_schema(self._conn, schema, prefix, self.tables)
+            dbbackend.import_from_sqlite(self._conn, self.path, self.tables, prefix, scope)
 
     @classmethod
     def for_base(cls, base_dir: str) -> 'Database':
@@ -108,6 +123,20 @@ class Database:
             if db is None:
                 db = cls(path)
                 cls._instances[key] = db
+            return db
+
+    @classmethod
+    def for_bindings(cls, base_dir: str) -> 'Database':
+        """QQ 绑定独立库（本地模式 = 同目录 qq_bindings.db；MySQL 模式不走这里）。"""
+        path = os.path.join(base_dir or '.', BINDINGS_FILE)
+        key = os.path.abspath(path).lower()
+        with cls._instances_lock:
+            db = cls._instances.get(key)
+            if db is None:
+                db = cls(path, tables=BINDINGS_TABLES, schema=BINDINGS_SCHEMA,
+                         prefix='', scope='bindings')
+                cls._instances[key] = db
+                _import_bindings_from_data_db(base_dir or '.', db)
             return db
 
     # ------------------------------------------------------------------
@@ -205,6 +234,137 @@ def backup_json(path: str) -> None:
         os.replace(path, target)
     except OSError:
         pass
+
+
+def _to_float(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _import_bindings_from_data_db(base_dir: str, db: 'Database') -> None:
+    """老 data.db 的 qq_bindings 表 → 独立 qq_bindings.db（只做一次；老表保留不删）。"""
+    try:
+        marker = db.query('SELECT value FROM meta WHERE key = ?', ('from_data_db',))
+    except Exception:  # noqa: BLE001
+        return
+    if marker:
+        return
+    old_path = os.path.join(base_dir or '.', DATA_FILE)
+    if os.path.isfile(old_path):
+        try:
+            conn = sqlite3.connect(old_path, timeout=5)
+            try:
+                old_rows = conn.execute('SELECT qq, data FROM qq_bindings').fetchall()
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            # 旧库被占用/读失败：不打标记，下次启动再试
+            return
+        for qq, raw in old_rows:
+            try:
+                rec = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(rec, dict):
+                continue
+            # 独立库里手工写过的记录优先，不覆盖
+            if db.query('SELECT 1 FROM qq_bindings WHERE qq = ?', (str(qq),)):
+                continue
+            db.execute(
+                'INSERT INTO qq_bindings (qq, game_id, bound_at, unbound_at, nick, updated) '
+                'VALUES (?, ?, ?, ?, ?, ?)',
+                (str(qq), str(rec.get('game_id') or ''), _to_float(rec.get('bound_at')),
+                 _to_float(rec.get('unbound_at')), str(rec.get('nick') or ''), _now()))
+    db.execute('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)', ('from_data_db', '1'))
+
+
+class BindingTable:
+    """QQ ↔ 游戏账号绑定表（独立库 qq_bindings.db，方便直接改）。
+
+    - 本地模式：写同目录独立的 ``qq_bindings.db``（表 ``qq_bindings`` 为明文列
+      ``qq / game_id / bound_at / unbound_at / nick``，``meta`` 记迁移标记）；
+      第一次使用自动把老 ``data.db`` 里的 ``qq_bindings`` 记录搬过来（老表保留）。
+    - MySQL 模式：行为不变（沿用远端 ``data_qq_bindings`` 的 qq + JSON data）。
+    """
+
+    def __init__(self, base_dir: str, legacy_json: str = ''):
+        self.base_dir = base_dir or '.'
+        self.legacy_json = legacy_json
+        if dbbackend.is_remote():
+            self._json: Optional[JsonTable] = JsonTable(legacy_json, 'qq_bindings')
+            self.db = self._json.db
+        else:
+            self._json = None
+            self.db = Database.for_bindings(self.base_dir)
+            self._migrate_legacy_json()
+
+    # ---- 老 qq_bindings.json → 独立库（只做一次） ----
+    def _migrate_legacy_json(self) -> None:
+        if not self.legacy_json or not os.path.exists(self.legacy_json):
+            return
+        if self.db.query('SELECT 1 FROM qq_bindings LIMIT 1'):
+            return
+        try:
+            with open(self.legacy_json, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        players = data.get('players') if isinstance(data, dict) else None
+        if isinstance(players, dict):
+            for qq, rec in players.items():
+                if isinstance(rec, dict):
+                    self._upsert(str(qq), rec)
+        backup_json(self.legacy_json)
+
+    @staticmethod
+    def _row_to_dict(row: Sequence[Any]) -> Dict[str, Any]:
+        return {'game_id': str(row[1] or ''), 'bound_at': _to_float(row[2]),
+                'unbound_at': _to_float(row[3]), 'nick': str(row[4] or '')}
+
+    def _upsert(self, key: str, value: Dict[str, Any]) -> None:
+        value = value if isinstance(value, dict) else {}
+        self.db.execute(
+            'INSERT INTO qq_bindings (qq, game_id, bound_at, unbound_at, nick, updated) '
+            'VALUES (?, ?, ?, ?, ?, ?) '
+            'ON CONFLICT(qq) DO UPDATE SET game_id = excluded.game_id, '
+            'bound_at = excluded.bound_at, unbound_at = excluded.unbound_at, '
+            'nick = excluded.nick, updated = excluded.updated',
+            (str(key), str(value.get('game_id') or ''),
+             _to_float(value.get('bound_at')), _to_float(value.get('unbound_at')),
+             str(value.get('nick') or ''), _now()))
+
+    # ---- 与 JsonTable 一致的接口 ----
+    def load_all(self) -> Dict[str, Dict[str, Any]]:
+        if self._json is not None:
+            return self._json.load_all()
+        out: Dict[str, Dict[str, Any]] = {}
+        rows = self.db.query(
+            'SELECT qq, game_id, bound_at, unbound_at, nick FROM qq_bindings')
+        for row in rows:
+            out[str(row[0])] = self._row_to_dict(row)
+        return out
+
+    def get(self, key: str) -> Optional[Dict[str, Any]]:
+        if self._json is not None:
+            return self._json.get(key)
+        rows = self.db.query(
+            'SELECT qq, game_id, bound_at, unbound_at, nick FROM qq_bindings WHERE qq = ?',
+            (str(key),))
+        return self._row_to_dict(rows[0]) if rows else None
+
+    def set(self, key: str, value: Dict[str, Any]) -> None:
+        if self._json is not None:
+            self._json.set(key, value)
+            return
+        self._upsert(key, value)
+
+    def delete(self, key: str) -> None:
+        if self._json is not None:
+            self._json.delete(key)
+            return
+        self.db.execute('DELETE FROM qq_bindings WHERE qq = ?', (str(key),))
 
 
 class JsonTable:

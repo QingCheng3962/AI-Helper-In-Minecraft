@@ -6,7 +6,7 @@
 
 一个"无客户端"的 Minecraft AI 玩家：不需要打开游戏本体，用 GUI 控制 mineflayer 引擎进入服务器，由大模型驱动它在游戏内与人聊天互动。
 
-- **一键安装包**：下载 `AI-Helper-In-Minecraft-*-Client-*.exe`，选目录安装即可（内置 Python / Node 运行时与全部依赖，无需另装环境）；详见 [[installer/README.md](installer/README.md)]。
+- **便携单文件 exe（v0.4.4 起，免安装）**：下载 `AI-Helper-In-Minecraft-*-Client-*.exe`，**双击即可运行**：首次自动解压到 `%LOCALAPPDATA%\AI-Helper-In-Minecraft` 并启动（内置 Python / Node 运行时、全部依赖、点歌 Mod / 服务端插件 jar，以及 **SnowLuma**）；无需安装向导、无需另装环境；详见 [installer/README.md](installer/README.md)。
 - 入口为 Python GUI：**新版 CustomTkinter 界面**（设置 / 点歌 / 工具 / 日志 / 关于，`python main.py`）+ 原 tkinter 全功能界面（`python main.py --legacy`，多标签页：设置 / AI 配置 / 玩家配置 / 文档转书 / 点歌 / 杂项 / 玩家资料库 / QQ 转述 / 重连·踢出 / 界面美化 / 日志），后台由 Node.js（mineflayer）负责连接与协议。
 - 支持 **离线 / LittleSkin / 正版(微软账号)** 三种登录方式。
 - 登录失效时自动重新登录（LittleSkin 自动打开浏览器 OAuth，完成后自动重连）。
@@ -54,17 +54,25 @@
 
 ### v0.4.4
 
-- **QQ 群内绑定游戏账号**：群内用「QQ 触发词」（`QQ 转述` 页的 `toolTrigger`，可设成 `[Bot]` 等）发 `绑定游戏账号 <游戏ID>` / `解绑游戏账号` / `换绑游戏账号 <新游戏ID>`。默认规则（均可在 GUI「杂项 → QQ 群绑定」改）：一个游戏账号只能被一个 QQ 绑定；解绑后 10 分钟内不能再绑定下一个；绑定满 2 小时（120 分钟）才可换绑，换绑后重新计时。绑定关系存 `data.db` 的 `qq_bindings` 表。
-- **QQ 群签到 + 活跃积分**：群里发 `[触发词]签到` 用绑定的游戏账号签到，**沿用游戏内每日签到的奖励**（金币 / 物品 / 文案），并额外获得活跃积分（默认 10~20 随机，可配）；`[触发词]积分` 查询积分与可兑换游戏币；`[触发词]兑换 <积分数量>`（填「全部」可兑完）按比例（默认 1 积分 = 1 游戏币）换成游戏币，默认发币命令 `pay {player} {value}`（可改成 `eco give ...` 等）；积分按游戏账号累计存 `data.db` 的 `qq_points` 表，发币未送出自动退回积分、结果未知保留扣除并写日志。每天每游戏账号只算一次签到/积分（与游戏内签到共用 `daily.db`）。
+- **QQ 群内绑定游戏账号**：群内用「QQ 触发词」（`QQ 转述` 页的 `toolTrigger`，可设成 `[Bot]` 等）发 `绑定游戏账号 <游戏ID>` / `解绑游戏账号` / `换绑游戏账号 <新游戏ID>`。默认规则（均可在 GUI「杂项 → QQ 群绑定」改）：一个游戏账号只能被一个 QQ 绑定；解绑后 10 分钟内不能再绑定下一个；绑定满 2 小时（120 分钟）才可换绑，换绑后重新计时。绑定关系存独立的 **`qq_bindings.db`**（表 `qq_bindings`，明文列 `qq / game_id / bound_at / unbound_at / nick`，方便直接用 SQLite 工具查看/修改；第一次启动会把老 `data.db` 里的 `qq_bindings` 记录自动迁移过来，老表保留不删；MySQL 模式不变，仍写远端 `data_qq_bindings`）。
+- **QQ 群签到 + 活跃积分**：群里发 `[触发词]签到` 用绑定的游戏账号签到，**沿用游戏内每日签到的奖励**（金币 / 物品 / 文案），并额外获得活跃积分（默认 10~20 随机，可配）；`[触发词]积分` 查询积分与可兑换游戏币；`[触发词]兑换 <积分数量>`（填「全部」可兑完）按比例（默认 1 积分 = 1 游戏币）换成游戏币，默认发币命令 `pay {player} {value}`（可改成 `eco give ...` 等）；积分按游戏账号累计存 `data.db` 的 `qq_points` 表，发币未送出自动退回积分、结果未知保留扣除并写日志。每天每游戏账号只算一次签到/积分（与游戏内签到共用 `daily.db`）。群里**签到 / 兑换积分成功后会在游戏公屏再喊一遍**（文案在「杂项 → QQ 群绑定」的「签到公屏喊话 / 兑换公屏喊话」配置，可用 `{sender}` `{qq}` `{player}` `{points}` `{value}` `{balance}` `{streak}` `{total}`）。
 - **QQ 帮助菜单**：`[触发词]帮助菜单`（也认 `帮助` / `菜单` / `help` 等）列出当前可用命令，菜单里的 `[QQ触发词]` 会**自动替换成设置好的触发词**（例如 `[Bot]在线玩家`、`[Bot]签到`）。
-- **新增 QQ 绑定 / 签到 / 积分配置区块（两套 GUI 同步）**：在「杂项」页「每日签到」下面新增「QQ 群绑定游戏账号 / 群签到 / 活跃积分」区块：总开关、解绑冷却分钟、换绑冷却分钟、签到积分上下限、积分兑换比例、兑换发币命令、绑定 / 解绑 / 换绑 / 未绑定 / 签到积分 / 积分查询 / 兑换成功 / 功能关闭等文案全部可配；整块功能可一键关闭（命令回复关闭文案）。
+- **新增 QQ 绑定 / 签到 / 积分配置区块（两套 GUI 同步）**：在「杂项」页「每日签到」下面新增「QQ 群绑定游戏账号 / 群签到 / 活跃积分」区块：总开关、解绑冷却分钟、换绑冷却分钟、签到积分上下限、积分兑换比例、兑换发币命令、绑定 / 解绑 / 换绑 / 未绑定 / 签到积分 / 积分查询 / 兑换成功 / 功能关闭 / 签到公屏喊话 / 兑换公屏喊话等文案全部可配；整块功能可一键关闭（命令回复关闭文案）。
 - **游戏内 Help 改为发可配置链接**：`[Bot]Help` / `[提示词]帮助` 不再刷一长串菜单，只私聊一条「帮助文案 + 链接」；链接与文案在「杂项」页「QQ 群绑定」下面的「游戏内 Help」区块配置（默认指向 `docs/help-player.md` 的 GitHub 页面，可换成自己的文档 / 网页）。
 - **QQ 引擎事件补充 `senderId`**：`qq_engine.js` 的 `qqMessage` 事件新增发送者 QQ 号字段，绑定 / 签到 / 积分按真实 QQ 号记账（不再依赖可能改名的群昵称）；`QQ 转述` 页触发词标签改为「QQ 触发词」并补充命令示例。
 - **好感度更值钱（每日签到按好感度档位加成）**：新增可配的**好感度上限**（`affinity.maxScore`，默认 1000，0 = 不限），到上限后不再上涨；按上限自动划分签到档位（上限 ≤100 → 5 档；≤1000 → 10 档；更大每 10 分一档，例如 10000 → 1000 档），也可用 `affinity.tierCount` 手动指定（默认 0 = 自动）。签到的**金币与物品数量**随档位线性提升：最低档 0%，最高档 = `misc.checkinAffinityBoostPercent`（默认 100 = 翻倍，填 0 关闭），中间档按比例递增；签到文案新增 `{tier}` / `{tiers}` / `{affinity}` / `{affinity_boost}` 占位符。
 - **聊天好感度改为随机 +1~3**：AI 每次回复按 `affinity.chatGainMin`~`chatGainMax`（默认 1~3）随机加分（聊天冷却默认 5 分钟，每天第一次互动仍额外加分）；不再是固定 +1。
 - **视频推荐也加好感度**：游戏内 `[提示词]视频推荐` 成功推出一批视频后，给点视频的玩家 +`affinity.videoGain`（默认 2，冷却 `videoCooldownSeconds` 默认 60 秒）；QQ 群内请求不算；点歌成功 +2 保持不变。
 - **两套 GUI「杂项」页新增「好感度」区块**（今日幸运值下方、每日签到上方）：开关、好感度上限、聊天加分上下限、聊天冷却、点歌加分、视频推荐加分与冷却、每日首次额外加分、签到档位数、签到最高档加成(%) 全部可在界面改；`[提示词]好感度` 查询会顺带显示当前签到档位与金币/物品加成。
-- 测试：Python 331 项通过（v0.4.4 新增 42 项：QQ 群绑定 / 唯一性 / 解绑 10 分钟冷却 / 换绑 120 分钟冷却 / 换绑边界 / 配置开关 / 群签到发奖与积分 / 积分查询 / 兑换比例与倍数校验 / 未送出退回 / 结果未知 / 帮助菜单触发词替换 / 游戏内 Help 链接 / 配置夹紧与往返 23 项；`tests/test_affinity_v044.py` 19 项：好感度档位与边界、线性加成、上限夹紧、视频冷却与计数、聊天随机范围与冷却、视频推荐加成/关闭、签到按档位放大金币与物品、文案占位符、好感度查询展示档位、配置校验与往返）；Node：`qq_engine.test.js` 8 项（含 `senderId` 断言）、`printer.test.js` 20 项、`chat_parse.test.js` 3 项。
+- **服务端插件 AIHelperPaper 重写（v0.4.4，`E://something//项目//个人博客//pl`）**：插件完全接管原挂机机器人的游戏内与 QQ 群功能，不再依赖 mineflayer 机器人：游戏内改为**斜杠命令**（`/菜单`、`/绑定QQ <QQ号>`、`/解绑QQ`、`/换绑QQ <QQ号>`、`/签到`、`/积分`、`/兑换 <数量>`、`/点歌 <歌名>`、`/切歌`、`/停止点歌`、`/幸运值`、`/运势`、`/好感度 [玩家]`、`/视频推荐`、`/帮助`），同时兼容聊天里的 `[Bot]xxx` 旧写法（命中命令、不广播）；`/菜单` 打开 **Chest GUI** 箱子菜单（签到 / 点歌 / 切歌 / 停止 / 视频推荐 / 运势 / 幸运值 / 好感度 / 绑定QQ / 解绑QQ / 换绑QQ / 积分 / 兑换 / 帮助 / 关闭）；好感度、每日签到（档位加成）、运势、幸运值、B 站视频推荐（五来源、全服冷却换一批）、积分查询与兑换全部在插件内实现，开关 / 数值 / 文案全在插件 `config.yml`；AI 聊天的回复也会给玩家加好感度（游戏内与 QQ 群都算，随机 1~3、冷却可配）。
+- **服务端插件点歌改走 ZMusic 协议**：`/点歌`（或聊天 `[点歌]歌名`）由插件用**网易云公开搜索**（可选填 Cookie 取 320k 直链）→ 按 **ZMusic v5 协议**（`zmusic:packet` 通道，握手 `client.hello`/`server.hello`、`server.play`/`server.stop`）直接下发给装了 **ZMusic 客户端 Mod** 的在线玩家；可配全服播放 / 只给点歌者；`/切歌` 播放同一关键词的下一首、`/停止点歌` 停止；`/点歌` 成功 +好感度 2。
+- **游戏内绑定 QQ（v0.4.4）**：`/绑定QQ <QQ号>` / `/解绑QQ` / `/换绑QQ <新QQ号>` 与 QQ 群规则一致（一个游戏账号只能绑一个 QQ；解绑后 10 分钟内不能重绑；绑定满 120 分钟才可换绑，均可配）；数据存插件数据目录：QQ 绑定是独立的 SQLite 库 **`bindings.db`**（表 `bindings` 明文列 `qq / game / bound_at / unbound_at / nick`，`game_cooldowns` 表存游戏账号冷却；老的 `bindings.yml` 首次启动自动导入并备份为 `bindings.yml.bak`），其余 `points.yml` / `daily.yml` / `affinity.yml`。
+- **QQ 群签到 / 兑换积分在游戏内播报**：插件端群签到成功、群积分兑换成功后也会在游戏公屏喊一遍（插件 `config.yml` 的 `qq.checkin-broadcast-text` / `qq.exchange-broadcast-text`，可用 `{sender}` `{qq}` `{player}` `{points}` `{value}` `{balance}` `{streak}` `{total}`）。
+- **插件直连 NapCat / SnowLuma 接管 QQ 群（OneBot 11 正向 WebSocket）**：配置 `qq.enabled` + `qq.ws-url` + `qq.token` 后，群内 `绑定游戏账号 / 解绑游戏账号 / 换绑游戏账号 / 签到 / 积分 / 兑换 / 帮助菜单 / 在线玩家 / 视频 / 音乐` 与群 AI 聊天（回复计入绑定账号好感度）全部由插件处理，不再依赖 Python 机器人进程；触发词、允许群号、冷却、积分区间、兑换比例与全部文案在插件 `config.yml` 的 `qq` / `game` 段。
+- **客户端 Mod 快捷按钮页（v0.4.4，1.21.1 ~ 26.2 两端同步）**：点歌台新增「快捷按钮」按钮 → 打开快捷按钮页；读取 `config/songmod.json` 的 `quickButtons`（`name` 按钮名 / `command` 命令 / `mode`：`msg` 或 `tell` / `botName` 机器人名），点一下自动发送 `/msg <机器人名> <命令>` 或 `/tell <机器人名> <命令>`；机器人名留空则直接执行 `/` 命令或当聊天发送；默认给了 签到 / 运势 / 幸运值 / 积分 / 菜单 五个按钮；15 个版本 jar 均已按 0.4.4 重新打包。
+- **便携 exe 打包（v0.4.4）**：`installer/build_installer.py` 改为单文件自解压免安装 exe（`Portable.cs`）：双击首次解压到 `%LOCALAPPDATA%\AI-Helper-In-Minecraft` 并启动 `AIHelper.exe`（支持 `/D=目录` 指定解压位置、`/FORCE` 强制重解压、`/SELFTEST` 静默自检），内置 **SnowLuma**（源 `D://SnowLuma-v1.14.22-win-x64`，排除 `config/logs/data/cache`）、15 个点歌 Mod jar 与 `AIHelperPaper` 服务端插件 jar。
+- **QQ 绑定独立 `.db` + 群签到 / 兑换在游戏公屏喊一遍（v0.4.4）**：Python 端 QQ 绑定从 `data.db` 拆到独立的 `qq_bindings.db`（明文列、直接可改，老记录自动迁移一次、老表保留，MySQL 模式不变）；插件端 QQ 绑定从 `bindings.yml` 换成 SQLite 库 `bindings.db`（内置 sqlite-jdbc，老的 `bindings.yml` 自动导入并备份为 `bindings.yml.bak`）；QQ 群签到成功 / 积分兑换成功后在游戏公屏再喊一遍（两套 GUI 新增「签到公屏喊话 / 兑换公屏喊话」文案，插件 `config.yml` 对应 `qq.checkin-broadcast-text` / `qq.exchange-broadcast-text`）。
+- 测试：Python 336 项通过（v0.4.4 新增 47 项：QQ 群绑定 / 唯一性 / 解绑 10 分钟冷却 / 换绑 120 分钟冷却 / 换绑边界 / 配置开关 / 群签到发奖与积分 / 积分查询 / 兑换比例与倍数校验 / 未送出退回 / 结果未知 / 帮助菜单触发词替换 / 游戏内 Help 链接 / 配置夹紧与往返 23 项 + 独立 `qq_bindings.db` / 老库迁移一次 / 签到与兑换公屏播报 5 项；`tests/test_affinity_v044.py` 19 项：好感度档位与边界、线性加成、上限夹紧、视频冷却与计数、聊天随机范围与冷却、视频推荐加成/关闭、签到按档位放大金币与物品、文案占位符、好感度查询展示档位、配置校验与往返）；Node：`qq_engine.test.js` 8 项（含 `senderId` 断言）、`printer.test.js` 20 项、`chat_parse.test.js` 3 项。
 
 ### v0.4.3
 
@@ -97,7 +105,7 @@
 │  ├─ netease.py          #   网易云：搜索 / 取 320k 直链 / 扫码登录 / 会员验证 / 链接与 id 解析
 │  ├─ config.py           #   配置模型（config.json / mcai_chat.json，含 storage 段）
 │  ├─ llm.py              #   OpenAI 兼容 / Anthropic 客户端
-│  ├─ storage.py          #   数据持久化（data.db：KV / 好感度 / 提示词模板 / QQ 账号 / QQ 绑定 qq_bindings / 活跃积分 qq_points）
+│  ├─ storage.py          #   数据持久化（data.db：KV / 好感度 / 提示词模板 / QQ 账号 / 活跃积分 qq_points；QQ 绑定独立库 qq_bindings.db）
 │  ├─ dbbackend.py        #   存储连接层：本地 SQLite / 网络 MySQL 切换、方言翻译、自动建表补列、本地→MySQL 导入
 │  ├─ dailydb.py          #   每日数据（daily.db：幸运值 / 签到 / 连签统计 / 跨天轮转）
 │  ├─ quiz.py             #   问答题库与答题记录（quiz.db）

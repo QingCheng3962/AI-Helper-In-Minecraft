@@ -537,6 +537,8 @@ class CtkApp:
         self.var_misc_qqbind_points_text = ctk.StringVar(value='')
         self.var_misc_qqbind_exchange_text = ctk.StringVar(value='')
         self.var_misc_qqbind_off_text = ctk.StringVar(value='')
+        self.var_misc_qqbind_checkin_broadcast = ctk.StringVar(value='')
+        self.var_misc_qqbind_exchange_broadcast = ctk.StringVar(value='')
         self.var_misc_help_link = ctk.StringVar(value='')
         self.var_misc_help_link_text = ctk.StringVar(value='')
         self.var_fortune_enabled = ctk.BooleanVar(value=True)
@@ -618,6 +620,8 @@ class CtkApp:
         self._field(misc, '积分查询文案', self.var_misc_qqbind_points_text, 380)
         self._field(misc, '兑换成功文案', self.var_misc_qqbind_exchange_text, 380)
         self._field(misc, '功能关闭文案', self.var_misc_qqbind_off_text, 380)
+        self._field(misc, '签到公屏喊话', self.var_misc_qqbind_checkin_broadcast, 380)
+        self._field(misc, '兑换公屏喊话', self.var_misc_qqbind_exchange_broadcast, 380)
         ctk.CTkLabel(misc, text='— 游戏内 Help 链接（[Bot]Help / [提示词]帮助）—',
                      text_color='#90a4ae').pack(anchor='w', padx=16, pady=(8, 0))
         self._field(misc, 'Help 链接', self.var_misc_help_link, 380)
@@ -2226,6 +2230,10 @@ class CtkApp:
         self.var_misc_qqbind_points_text.set(getattr(misc, 'qqPointsText', '') or '')
         self.var_misc_qqbind_exchange_text.set(getattr(misc, 'qqExchangeText', '') or '')
         self.var_misc_qqbind_off_text.set(getattr(misc, 'qqBindOffText', '') or '')
+        self.var_misc_qqbind_checkin_broadcast.set(
+            getattr(misc, 'qqCheckinBroadcastText', '') or '')
+        self.var_misc_qqbind_exchange_broadcast.set(
+            getattr(misc, 'qqExchangeBroadcastText', '') or '')
         self.var_misc_help_link.set(getattr(misc, 'helpLink', '') or '')
         self.var_misc_help_link_text.set(getattr(misc, 'helpLinkText', '') or '')
         self.var_fortune_enabled.set(bool(getattr(misc, 'fortuneEnabled', True)))
@@ -2477,6 +2485,8 @@ class CtkApp:
         misc.qqPointsText = (self.var_misc_qqbind_points_text.get() or '').strip()
         misc.qqExchangeText = (self.var_misc_qqbind_exchange_text.get() or '').strip()
         misc.qqBindOffText = (self.var_misc_qqbind_off_text.get() or '').strip()
+        misc.qqCheckinBroadcastText = (self.var_misc_qqbind_checkin_broadcast.get() or '').strip()
+        misc.qqExchangeBroadcastText = (self.var_misc_qqbind_exchange_broadcast.get() or '').strip()
         misc.helpLink = (self.var_misc_help_link.get() or '').strip()
         misc.helpLinkText = (self.var_misc_help_link_text.get() or '').strip()
         misc.fortuneEnabled = bool(self.var_fortune_enabled.get())

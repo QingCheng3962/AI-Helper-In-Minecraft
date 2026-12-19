@@ -30,6 +30,7 @@ public class SongScreen extends Screen {
     private Button playPauseBtn;
     private Button stopBtn;
     private Button lyricBtn;
+    private Button quickBtn;
     private Button closeBtn;
 
     private long lastProgressTouch = 0L;
@@ -106,6 +107,9 @@ public class SongScreen extends Screen {
         lyricBtn = addRenderableWidget(Button.builder(Component.literal("歌词模式"), b -> {
             SongModClient.cycleLyricMode();
         }).bounds(px + 172, py + 126, 104, 18).build());
+        quickBtn = addRenderableWidget(Button.builder(Component.literal("快捷按钮"),
+                        b -> SongModClient.openQuickButtons())
+                .bounds(px + pw - 102, py + 6, 70, 18).build());
         closeBtn = addRenderableWidget(Button.builder(Component.literal("×"), b -> this.onClose())
                 .bounds(px + pw - 26, py + 6, 18, 18).build());
     }
@@ -219,7 +223,7 @@ public class SongScreen extends Screen {
         String state = SongPlayer.state();
         String speed = SongSpeed.label(SongPlayer.speed());
         String label = stateLabel(state) + "  |  倍速 " + speed;
-        gui.text(this.font, "§7" + label, px + pw - 34 - this.font.width(label), py + 9, TEXT);
+        gui.text(this.font, "§7" + label, px + pw - 108 - this.font.width(label), py + 9, TEXT);
 
         gui.text(this.font, "点歌", px + 16, py + 47, DIM);
         gui.text(this.font, "倍速", px + 16, py + 70, DIM);

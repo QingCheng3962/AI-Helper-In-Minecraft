@@ -1355,6 +1355,8 @@ class AiPlayerGUI:
         self.var_misc_qqbind_points_text = tk.StringVar()
         self.var_misc_qqbind_exchange_text = tk.StringVar()
         self.var_misc_qqbind_off_text = tk.StringVar()
+        self.var_misc_qqbind_checkin_broadcast = tk.StringVar()
+        self.var_misc_qqbind_exchange_broadcast = tk.StringVar()
         self._entry(qb, 8, '绑定成功文案', self.var_misc_qqbind_bind_ok,
                     hint='可用 {trigger} {qq} {player} {change_minutes} {unbind_minutes}')
         self._entry(qb, 9, '解绑成功文案', self.var_misc_qqbind_unbind_ok,
@@ -1371,9 +1373,13 @@ class AiPlayerGUI:
                     hint='可用 {player} {points} {value} {balance} {rate}')
         self._entry(qb, 15, '功能关闭文案', self.var_misc_qqbind_off_text,
                     hint='关掉开关后 QQ 群命令回复的话，可用 {trigger}')
-        ttk.Label(qb, text='绑定关系存在 data.db（qq_bindings），活跃积分按游戏账号累计存在 qq_points；'
-                           '一个游戏账号只能被一个 QQ 绑定',
-                  foreground='#888888').grid(row=16, column=1, columnspan=3, sticky='w', padx=4, pady=(4, 0))
+        self._entry(qb, 16, '签到公屏喊话', self.var_misc_qqbind_checkin_broadcast,
+                    hint='群签到成功后游戏公屏喊一遍；{sender} {qq} {player} {points} {balance} {streak} {total}')
+        self._entry(qb, 17, '兑换公屏喊话', self.var_misc_qqbind_exchange_broadcast,
+                    hint='群兑换成功后游戏公屏喊一遍；{sender} {qq} {player} {points} {value} {balance}')
+        ttk.Label(qb, text='绑定关系存在独立的 qq_bindings.db（表 qq_bindings，可直接用 SQLite 工具改），'
+                           '活跃积分按游戏账号累计存在 data.db 的 qq_points；一个游戏账号只能被一个 QQ 绑定',
+                  foreground='#888888').grid(row=18, column=1, columnspan=3, sticky='w', padx=4, pady=(4, 0))
         qb.columnconfigure(1, weight=1)
 
         # ---------------- 游戏内 Help 链接 ----------------
@@ -3417,6 +3423,10 @@ class AiPlayerGUI:
             self.var_misc_qqbind_points_text.set(getattr(misc, 'qqPointsText', '') or '')
             self.var_misc_qqbind_exchange_text.set(getattr(misc, 'qqExchangeText', '') or '')
             self.var_misc_qqbind_off_text.set(getattr(misc, 'qqBindOffText', '') or '')
+            self.var_misc_qqbind_checkin_broadcast.set(
+                getattr(misc, 'qqCheckinBroadcastText', '') or '')
+            self.var_misc_qqbind_exchange_broadcast.set(
+                getattr(misc, 'qqExchangeBroadcastText', '') or '')
             self.var_misc_help_link.set(getattr(misc, 'helpLink', '') or '')
             self.var_misc_help_link_text.set(getattr(misc, 'helpLinkText', '') or '')
             self.var_misc_checkin_aff_boost.set(
@@ -3829,6 +3839,8 @@ class AiPlayerGUI:
         misc.qqPointsText = self.var_misc_qqbind_points_text.get().strip()
         misc.qqExchangeText = self.var_misc_qqbind_exchange_text.get().strip()
         misc.qqBindOffText = self.var_misc_qqbind_off_text.get().strip()
+        misc.qqCheckinBroadcastText = self.var_misc_qqbind_checkin_broadcast.get().strip()
+        misc.qqExchangeBroadcastText = self.var_misc_qqbind_exchange_broadcast.get().strip()
         misc.helpLink = self.var_misc_help_link.get().strip()
         misc.helpLinkText = self.var_misc_help_link_text.get().strip()
         misc.biliCookie = self.var_misc_bili_cookie.get().strip()

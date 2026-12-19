@@ -39,6 +39,7 @@ class QqBindingTest(unittest.TestCase):
     def tearDown(self):
         if self.db is not None:
             self.db.close()
+        storage.Database.close_all()
         self.folder.cleanup()
 
     def make_controller(self, running=True, trigger='[AI工具]'):
@@ -60,8 +61,7 @@ class QqBindingTest(unittest.TestCase):
         c._qq = _FakeQq()
         c._post_ui = Mock()
         c._remember_sent = Mock()
-        c._qq_bindings_table = lambda: storage.JsonTable(
-            os.path.join(self.tmp, 'qq_bindings.json'), 'qq_bindings')
+        c._qq_bindings_table = lambda: storage.BindingTable(self.tmp)
         c._qq_points_table = lambda: storage.JsonTable(
             os.path.join(self.tmp, 'qq_points.json'), 'qq_points')
         return c
@@ -238,7 +238,8 @@ class QqBindingTest(unittest.TestCase):
         self.assertIn('活跃积分', text)
         self.assertIn('15 积分', text)
         ctrl._engine.say_result.assert_called_once_with('/eco give Steve 20')
-        ctrl._remember_sent.assert_called_once_with('/eco give Steve 20')
+        # 第一条记账是发奖命令，第二条是公屏播报
+        self.assertEqual(ctrl._remember_sent.call_args_list[0].args, ('/eco give Steve 20',))
         self.assertTrue(ctrl.daily.is_signed('Steve'))
         self.assertEqual(ctrl._qq_points_get('Steve'), 15)
         # 同一天再签到：只回重复提示，不再发奖励、不再加积分
@@ -357,6 +358,100 @@ class QqBindingTest(unittest.TestCase):
         self.assertEqual(ctrl._qq_points_get('Steve'), 30)
 
     # ------------------------------------------------------------------
+    # 独立 QQ 绑定库 qq_bindings.db + 游戏内公屏播报（v0.4.4）
+    # ------------------------------------------------------------------
+    def test_bindings_in_separate_db_and_points_stay_in_data_db(self):
+        import sqlite3
+        ctrl = self.make_controller()
+        ctrl._handle_qq_command(self.msg('[AI工具]绑定游戏账号 Steve'))
+        bind_db = os.path.join(self.tmp, 'qq_bindings.db')
+        self.assertTrue(os.path.isfile(bind_db))
+        # 明文列，方便直接用 SQLite 工具查看/修改
+        conn = sqlite3.connect(bind_db)
+        try:
+            row = conn.execute(
+                'SELECT qq, game_id, nick FROM qq_bindings WHERE qq = ?', ('12345',)).fetchone()
+        finally:
+            conn.close()
+        self.assertEqual(row, ('12345', 'Steve', 'Alice'))
+        # data.db 的 qq_bindings 表不再写入；积分仍留在 data.db 的 qq_points
+        ctrl._qq_points_set('Steve', 7)
+        data_db = storage.Database.for_base(self.tmp)
+        self.assertEqual(data_db.count('qq_bindings'), 0)
+        self.assertIsNotNone(data_db.get('qq_points', 'steve'))
+
+    def test_migrates_bindings_from_data_db_only_once(self):
+        import json as _json
+        import sqlite3
+        old = sqlite3.connect(os.path.join(self.tmp, 'data.db'))
+        try:
+            old.execute('CREATE TABLE qq_bindings ('
+                        ' qq TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL DEFAULT 0)')
+            old.execute('INSERT INTO qq_bindings (qq, data, updated) VALUES (?, ?, ?)',
+                        ('12345', _json.dumps({'game_id': 'Steve', 'bound_at': 100.0,
+                                               'unbound_at': 0, 'nick': 'Alice'}),
+                         100.0))
+            old.commit()
+        finally:
+            old.close()
+        table = storage.BindingTable(self.tmp)
+        rec = table.get('12345')
+        self.assertEqual((rec['game_id'], rec['bound_at'], rec['nick']),
+                         ('Steve', 100.0, 'Alice'))
+        table.delete('12345')
+        self.assertIsNone(table.get('12345'))
+        # 删空独立库后不会又从老表搬回来（只迁移一次）
+        self.assertIsNone(storage.BindingTable(self.tmp).get('12345'))
+
+    def test_qq_checkin_broadcasts_in_game(self):
+        ctrl = self.make_controller()
+        ctrl._handle_qq_command(self.msg('[AI工具]绑定游戏账号 Steve'))
+        ctrl._engine.say.reset_mock()
+        ctrl._qq.sent.clear()
+        ctrl._handle_qq_command(self.msg('[AI工具]签到'))
+        ctrl._engine.say.assert_called_once()
+        said = ctrl._engine.say.call_args.args[0]
+        self.assertIn('QQ签到', said)
+        self.assertIn('Alice', said)
+        self.assertIn('Steve', said)
+        self.assertIn('12345', said)
+        # 重复签到（未成功）不播报
+        ctrl._engine.say.reset_mock()
+        ctrl._qq.sent.clear()
+        ctrl._handle_qq_command(self.msg('[AI工具]签到'))
+        ctrl._engine.say.assert_not_called()
+
+    def test_qq_exchange_broadcasts_in_game(self):
+        ctrl = self.make_controller()
+        ctrl._handle_qq_command(self.msg('[AI工具]绑定游戏账号 Steve'))
+        ctrl._qq_points_set('Steve', 100)
+        ctrl._engine.say.reset_mock()
+        ctrl._qq.sent.clear()
+        ctrl._handle_qq_command(self.msg('[AI工具]兑换 30'))
+        ctrl._engine.say.assert_called_once()
+        said = ctrl._engine.say.call_args.args[0]
+        self.assertIn('积分兑换', said)
+        self.assertIn('Alice', said)
+        self.assertIn('30 积分', said)
+        self.assertIn('30 游戏币', said)
+        # 发币命令未送出（积分退回）不播报
+        ctrl._engine.say_result = Mock(return_value=SendResult('not_sent'))
+        ctrl._engine.say.reset_mock()
+        ctrl._qq.sent.clear()
+        ctrl._handle_qq_command(self.msg('[AI工具]兑换 20'))
+        self.assertIn('积分已退回', ctrl._qq.last)
+        ctrl._engine.say.assert_not_called()
+
+    def test_broadcast_text_template_variables(self):
+        ctrl = self.make_controller()
+        ctrl.config.misc.qqCheckinBroadcastText = 'HB {sender}/{qq}/{player}/{points}/{balance}'
+        ctrl._handle_qq_command(self.msg('[AI工具]绑定游戏账号 Steve'))
+        ctrl._engine.say.reset_mock()
+        ctrl._handle_qq_command(self.msg('[AI工具]签到'))
+        said = ctrl._engine.say.call_args.args[0]
+        self.assertTrue(said.startswith('HB Alice/12345/Steve/15/15'), said)
+
+    # ------------------------------------------------------------------
     # 帮助菜单 / 游戏内 Help 链接
     # ------------------------------------------------------------------
     def test_help_menu_lists_commands_with_configured_trigger(self):
@@ -389,6 +484,8 @@ class QqBindingTest(unittest.TestCase):
     def test_config_defaults_and_validation(self):
         cfg = MiscConfig()
         self.assertTrue(cfg.qqBindEnabled)
+        self.assertIn('{sender}', cfg.qqCheckinBroadcastText)
+        self.assertIn('{value}', cfg.qqExchangeBroadcastText)
         self.assertEqual(cfg.qqBindUnbindCooldownMinutes, 10)
         self.assertEqual(cfg.qqBindChangeCooldownMinutes, 120)
         self.assertEqual(cfg.qqPointExchangeRate, 1)

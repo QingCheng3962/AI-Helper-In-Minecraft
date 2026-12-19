@@ -1121,6 +1121,11 @@ class MiscConfig:
                          '（{rate} 积分 = 1 游戏币，可兑换 {value} 游戏币）')
     qqExchangeText: str = '【积分兑换】{player} 使用 {points} 积分兑换了 {value} 游戏币，剩余 {balance} 积分。'
     qqBindOffText: str = '【QQ绑定】QQ 群绑定/签到功能没开（服主可在「杂项」页打开）。'
+    # 游戏内公屏播报：QQ 群签到 / 积分兑换成功后，在游戏公屏再喊一遍（留空 = 不播报）
+    # 可用 {sender} 群昵称、{qq} QQ 号、{player} 游戏 ID、{points} 积分、{value} 游戏币、
+    #      {balance} 剩余积分、{streak} 连签天数、{total} 累计签到次数
+    qqCheckinBroadcastText: str = '【QQ签到】{sender}（QQ {qq}）已为游戏账号 {player} 完成群签到！'
+    qqExchangeBroadcastText: str = '【积分兑换】{sender}（QQ {qq}）为游戏账号 {player} 用 {points} 积分兑换了 {value} 游戏币！'
 
     # ---------------- 游戏内 Help（v0.4.4：发可配置链接代替长菜单） ----------------
     helpLink: str = DEFAULT_HELP_LINK
@@ -1250,7 +1255,8 @@ class MiscConfig:
 
         for _name in ('qqBindSuccessText', 'qqUnbindSuccessText', 'qqChangeSuccessText',
                       'qqNotBoundText', 'qqCheckinPointsText', 'qqPointsText',
-                      'qqExchangeText', 'qqBindOffText', 'helpLink', 'helpLinkText'):
+                      'qqExchangeText', 'qqBindOffText', 'qqCheckinBroadcastText',
+                      'qqExchangeBroadcastText', 'helpLink', 'helpLinkText'):
             setattr(self, _name, _text(getattr(self, _name), _name))
         self.massGapSeconds = _clamp_float(self.massGapSeconds, 0.0, 10.0)
         self.massSkipSelf = bool(self.massSkipSelf)

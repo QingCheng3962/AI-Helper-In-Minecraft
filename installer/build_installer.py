@@ -1,16 +1,20 @@
 # -*- coding: utf-8 -*-
-"""把 AI Helper 打成单个 .exe 安装包（无需用户另装 Python / Node）。
+r"""把 AI Helper 打成单个「双击即运行」的便携 .exe（无需安装、无需用户另装 Python / Node）。
 
 做法：
-1. 组装 payload/：程序文件 + 内置 Python 运行时（含依赖）+ node.exe + 生产 node_modules；
-2. 用 csc 编译两个 C# 小工具：Setup.cs（安装向导）/ Launcher.cs（AIHelper.exe）；
-3. payload 打成 zip，取安装器 exe 把 zip 追加在文件尾 + 写 footer（magic/偏移/长度）；
-4. 安装器运行时读自己的尾巴、解压到用户选的目录，并创建快捷方式。
+1. 组装 payload/：程序文件 + 内置 Python 运行时（含依赖）+ node.exe + 生产 node_modules
+   + 内置 SnowLuma（D:\SnowLuma-v1.14.22-win-x64，去掉 config/logs/data/cache）
+   + Mod / 服务端插件 jar；
+2. 编译 Portable.cs 成便携启动 stub（AIHelper.exe 仍在 payload 里）；
+3. payload 打成 zip，追加在 stub 文件尾 + footer（magic/偏移/长度）；
+4. 双击 exe：首次解压到 %LOCALAPPDATA%\AI-Helper-In-Minecraft（不必安装），
+   之后直接启动 AIHelper.exe；无需安装向导、不建快捷方式。
 
-用法（任意目录均可，需本机有 Python 3.9 + csc + node）：
+用法（任意目录均可，需本机有 Python 3.9 + 编译器 + node）：
     python installer/build_installer.py                 # 带 NapCat（体积大）
     python installer/build_installer.py --no-napcat      # 不带 NapCat（体积小）
-    python installer/build_installer.py --no-napcat --verify   # 构建后静默安装到临时目录并自检
+    python installer/build_installer.py --verify         # 构建后静默解压到临时目录并自检
+    python installer/build_installer.py --copy-desktop   # 构建后复制一份到桌面
 """
 from __future__ import annotations
 
@@ -37,6 +41,7 @@ NODE_EXE = Path(r'C:\Program Files\nodejs\node.exe')
 NPM_CMD = Path(r'C:\Program Files\nodejs\npm.cmd')
 NAPCAT_DIR = ROOT / 'NapCat'
 SNOWLUMA_DIR = Path(r'D:\SnowLuma-v1.14.22-win-x64')
+BLOG_PL_DIR = Path(r'E:\something\项目\个人博客\pl')
 MOD_VERSION = '0.4.4'
 CLIENT_GAME_VERSION = '1.21.1-26.2'
 MAGIC = b'AAFMINS1'
@@ -123,11 +128,20 @@ def stage_app() -> None:
         mod_readme = ROOT / 'mc-song-mod' / 'README.md'
         if mod_readme.is_file():
             shutil.copy2(mod_readme, PAYLOAD / 'Mod' / 'README.md')
-    bridge_dist = ROOT / 'mc-music-bridge' / 'dist'
-    if bridge_dist.is_dir():
-        (PAYLOAD / '服务端插件').mkdir(parents=True, exist_ok=True)
-        for jar in bridge_dist.glob('*.jar'):
-            shutil.copy2(jar, PAYLOAD / '服务端插件' / jar.name)
+    # AIHelperPaper 服务端插件 jar（v0.4.4 起完全接管服务端功能：点歌 / 签到 / 绑定QQ / GUI / QQ 群）
+    # 只收当前版本的插件本体与配置；旧版 0.3.x 机器人版插件和旧 ZMusicBridge 不再打包（已弃用）。
+    pl_target = BLOG_PL_DIR / 'target'
+    if pl_target.is_dir():
+        server_dir = PAYLOAD / '服务端插件'
+        server_dir.mkdir(parents=True, exist_ok=True)
+        pat = 'AI-Helper-In-Minecraft-%s-Server-*.jar' % MOD_VERSION
+        for jar in sorted(pl_target.glob(pat)):
+            if jar.name.startswith('original-'):
+                continue
+            shutil.copy2(jar, server_dir / jar.name)
+        cfg = BLOG_PL_DIR / 'src' / 'main' / 'resources' / 'config.yml'
+        if cfg.is_file():
+            shutil.copy2(cfg, server_dir / 'AIHelperPaper-config.yml')
 
     # ---- 完全打包：源码 / 构建脚本 / 测试 / 文档一个都不少 ----
     log('打包源码与构建脚本（完全打包）…')
@@ -157,21 +171,17 @@ def stage_app() -> None:
         if mod_readme.is_file():
             shutil.copy2(mod_readme, PAYLOAD / 'Mod' / '点歌Mod说明.md')
 
-    # 服务端插件源码（ZMusicBridge）
-    bridge_src = ROOT / 'mc-music-bridge'
-    if bridge_src.is_dir():
-        bridge_dst = PAYLOAD / '服务端插件' / '源码'
-        copy_selected(bridge_src, bridge_dst, [
-            'src', 'build.gradle', 'settings.gradle', 'gradle.properties',
-            'gradle', 'gradlew', 'gradlew.bat', 'README.md',
-        ])
+    # 服务端插件源码（AIHelperPaper：E:\something\项目\个人博客\pl）
+    if BLOG_PL_DIR.is_dir():
+        pl_dst = PAYLOAD / '服务端插件' / '源码'
+        copy_selected(BLOG_PL_DIR, pl_dst, ['src', 'pom.xml', 'README.md'])
 
     # 安装包源码（想自己改安装界面/重新打包的人可以直接用）
     inst_src = ROOT / 'installer'
     if inst_src.is_dir():
         inst_dst = PAYLOAD / '安装包源码'
         copy_selected(inst_src, inst_dst, [
-            'Setup.cs', 'Launcher.cs', 'build_installer.py', 'README.md',
+            'Portable.cs', 'Setup.cs', 'Launcher.cs', 'build_installer.py', 'README.md',
         ])
 
     # 其它零碎：文档/宣传/脚本
@@ -282,7 +292,7 @@ def stage_napcat() -> None:
         log('! 没有 NapCat 目录，跳过（QQ 转述将不可用）')
         return
     log('复制 NapCat（325MB 左右，慢）…')
-    copy_tree(NAPCAT_DIR, NAPCAT_PAYLOAD / 'NapCat', skip_names={'node_modules', 'logs', 'cache'})
+    copy_tree(NAPCAT_DIR, PAYLOAD / 'NapCat', skip_names={'node_modules', 'logs', 'cache'})
 
 
 def stage_snowluma() -> None:
@@ -299,17 +309,19 @@ def stage_snowluma() -> None:
     log('SnowLuma 已加入安装包')
 
 def compile_tools() -> Path:
-    log('编译启动器 / 安装器（csc）…')
+    log('编译启动器（Launcher.cs → AIHelper.exe）…')
     launcher = PAYLOAD / 'AIHelper.exe'
-    run([str(CSC), '/nologo', '/target:winexe', '/platform:anycpu',
-         '/out:' + str(launcher), '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
+    run([str(CSC), '/nologo', '/codepage:65001', '/target:winexe', '/platform:anycpu',
+         '/out:' + str(launcher),
+         '/r:System.Windows.Forms.dll',
          str(INSTALLER / 'Launcher.cs')])
-    stub = BUILD / 'SetupStub.exe'
-    run([str(CSC), '/nologo', '/target:winexe', '/platform:anycpu',
+    log('编译便携启动器（Portable.cs）…')
+    stub = BUILD / 'PortableStub.exe'
+    run([str(CSC), '/nologo', '/codepage:65001', '/target:winexe', '/platform:anycpu',
          '/out:' + str(stub),
          '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
          '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll',
-         str(INSTALLER / 'Setup.cs')])
+         str(INSTALLER / 'Portable.cs')])
     return stub
 
 
@@ -317,14 +329,16 @@ def write_extras() -> None:
     bat = PAYLOAD / '启动.bat'
     bat.write_text('@echo off\r\ncd /d "%~dp0"\r\nstart "" "AIHelper.exe"\r\n',
                    encoding='utf-8')
-    readme = (PAYLOAD / '安装说明.txt')
+    readme = (PAYLOAD / '使用说明.txt')
     readme.write_text(
-        'AI Helper In Minecraft 安装完成后：\r\n'
-        '1) 双击 AIHelper.exe（或桌面/开始菜单快捷方式）启动；\r\n'
+        'AI Helper In Minecraft（便携版，双击 exe 即用，无需安装）：\r\n'
+        '1) 首次双击便携 exe 会自动解压到 %LOCALAPPDATA%\\AI-Helper-In-Minecraft，并直接启动；\r\n'
+        '   （也可以带 /D=目录 参数指定解压目录；之后每次双击秒开）\r\n'
         '2) 内置 Python 3.9 + Node 运行时，不需要另外安装；\r\n'
         '3) 数据在 data.db / daily.db，配置在 config.json / mcai_chat.json；\r\n'
         '4) 点歌 Mod 在 Mod 目录里（按游戏版本选对应 jar 放进 mods/）；\r\n'
-        '5) SnowLuma 在 SnowLuma 目录；用户配置/日志/缓存不打包，首次运行自行生成。\r\n',
+        '5) 服务端插件 AIHelperPaper 在 服务端插件 目录里（放进 Paper 的 plugins/）；\r\n'
+        '6) SnowLuma 内置在 SnowLuma 目录；用户配置/日志/缓存不打包，首次运行自行生成。\r\n',
         encoding='utf-8')
 
 
@@ -336,43 +350,54 @@ def zip_dir(src: Path, out: Path) -> None:
                 zf.write(path, str(path.relative_to(src)).replace('\\', '/'))
 
 
-def assemble(stub: Path, app_zip: Path, nap_zip, output: Path) -> None:
-    log('拼装安装包…')
+def assemble(stub: Path, app_zip: Path, output: Path) -> None:
+    log('拼装便携 exe…')
     data = bytearray(stub.read_bytes())
     app_off = len(data)
+    app_len = app_zip.stat().st_size
     data += app_zip.read_bytes()
-    nap_off = len(data)
-    nap_len = 0
-    if nap_zip is not None and nap_zip.exists():
-        data += nap_zip.read_bytes()
-        nap_len = nap_zip.stat().st_size
-    footer = MAGIC + app_off.to_bytes(8, 'little') + app_zip.stat().st_size.to_bytes(8, 'little') \
-        + nap_off.to_bytes(8, 'little') + nap_len.to_bytes(8, 'little') + b'\0' * 8
+    footer = MAGIC + app_off.to_bytes(8, 'little') + app_len.to_bytes(8, 'little') \
+        + (0).to_bytes(8, 'little') + (0).to_bytes(8, 'little') + b'\0' * 8
     assert len(footer) == FOOTER, len(footer)
     data += footer
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_bytes(data)
-    if nap_zip is not None and nap_zip.exists():
-        nap_zip.unlink()
     log('完成：%s（%.1f MB）' % (output.name, output.stat().st_size / (1 << 20)))
 
 
 def verify(output: Path) -> None:
-    log('静默安装自检…')
-    target = Path(tempfile.mkdtemp(prefix='aafm-install-'))
-    proc = subprocess.run([str(output), '/S', '/D=' + str(target), '/NAPCAT=0'],
-                          capture_output=True, text=True, encoding='utf-8', errors='replace',
-                          timeout=600)
+    log('静默解压自检（便携模式）…')
+    target = Path(tempfile.mkdtemp(prefix='aafm-portable-'))
+    # 从临时目录的副本运行：部分受限环境不让直接执行工作区里的程序（会返回 exit=5），
+    # 顺便模拟玩家把 exe 复制到别处双击的真实情况。
+    copy = target.parent / ('aafm-portable-selftest-%d.exe' % os.getpid())
+    shutil.copy2(output, copy)
+    try:
+        proc = subprocess.run([str(copy), '/SELFTEST', '/D=' + str(target)],
+                              capture_output=True, text=True, encoding='utf-8', errors='replace',
+                              timeout=900)
+    finally:
+        try:
+            copy.unlink()
+        except OSError:
+            pass
     if proc.returncode != 0:
+        errlog = Path(tempfile.gettempdir()) / 'ahim-portable-error.txt'
+        if errlog.is_file():
+            try:
+                print(errlog.read_text(encoding='utf-8', errors='replace')[-3000:])
+            except OSError:
+                pass
         print(proc.stdout[-2000:], proc.stderr[-2000:])
-        raise SystemExit('安装自检失败：exit=' + str(proc.returncode))
+        raise SystemExit('便携 exe 自检失败：exit=' + str(proc.returncode))
     checks = ['main.py', 'AIHelper.exe', 'runtime/python/python.exe',
               'runtime/python/Lib/tkinter/__init__.py',
               'runtime/node/node.exe', 'node_modules/mineflayer/package.json',
-              'aafm_py/gui_ctk.py', 'SnowLuma/index.mjs', 'SnowLuma/node.exe']
+              'aafm_py/gui_ctk.py', 'SnowLuma/index.mjs', 'SnowLuma/node.exe',
+              '使用说明.txt', 'Mod', '服务端插件']
     missing = [name for name in checks if not (target / name).exists()]
     if missing:
-        raise SystemExit('安装后缺少文件：' + ', '.join(missing))
+        raise SystemExit('解压后缺少文件：' + ', '.join(missing))
     env = dict(os.environ)
     env['PYTHONPATH'] = str(target)
     code = ('import aafm_py.storage, aafm_py.gui_ctk, aafm_py.portscan, aafm_py.controller; '
@@ -389,7 +414,8 @@ def verify(output: Path) -> None:
         print((result.stdout or '')[-2000:])
         print((result.stderr or '')[-2000:])
         raise SystemExit('内置 Python 依赖自检失败')
-    log('自检通过：' + str(target))
+    log('自检通过（已解压到 %s）' % target)
+    shutil.rmtree(target, ignore_errors=True)
 
 
 def main() -> None:
@@ -397,6 +423,7 @@ def main() -> None:
     parser.add_argument('--no-napcat', action='store_true')
     parser.add_argument('--keep', action='store_true', help='保留 build/installer 中间文件')
     parser.add_argument('--verify', action='store_true')
+    parser.add_argument('--copy-desktop', action='store_true', help='构建后复制一份到桌面')
     args = parser.parse_args()
     started = time.time()
     for folder in (PAYLOAD, NAPCAT_PAYLOAD):
@@ -413,19 +440,20 @@ def main() -> None:
     stub = compile_tools()
     app_zip = BUILD / 'app.zip'
     zip_dir(PAYLOAD, app_zip)
-    nap_zip = None
-    if NAPCAT_PAYLOAD.exists() and any(NAPCAT_PAYLOAD.rglob('*')):
-        nap_zip = BUILD / 'napcat.zip'
-        zip_dir(NAPCAT_PAYLOAD, nap_zip)
     output = DIST / ('AI-Helper-In-Minecraft-%s-Client-%s.exe' % (MOD_VERSION, CLIENT_GAME_VERSION))
-    assemble(stub, app_zip, nap_zip, output)
+    assemble(stub, app_zip, output)
     if args.verify:
         verify(output)
+    if args.copy_desktop:
+        desktop = Path.home() / 'Desktop'
+        if desktop.is_dir():
+            target = desktop / ('AI-Helper-In-Minecraft-%s.exe' % MOD_VERSION)
+            shutil.copy2(output, target)
+            log('已复制到桌面：' + str(target))
     if not args.keep:
         shutil.rmtree(PAYLOAD, ignore_errors=True)
         shutil.rmtree(NAPCAT_PAYLOAD, ignore_errors=True)
-        for junk in (BUILD / 'SetupStub.exe', app_zip,
-                     BUILD / 'napcat.zip'):
+        for junk in (BUILD / 'PortableStub.exe', app_zip):
             try:
                 junk.unlink()
             except OSError:

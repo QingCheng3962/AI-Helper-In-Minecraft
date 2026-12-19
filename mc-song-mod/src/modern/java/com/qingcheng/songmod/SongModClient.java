@@ -174,6 +174,21 @@ public class SongModClient implements ClientModInitializer {
         });
     }
 
+    /** 打开快捷按钮页（/msg 与 /tell 快捷发送）。 */
+    public static void openQuickButtons() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) {
+            return;
+        }
+        mc.execute(() -> {
+            try {
+                openScreenCompat(mc, new QuickButtonsScreen());
+            } catch (Throwable ignored) {
+                // ignore
+            }
+        });
+    }
+
     // ------------------------------------------------------------------
     // 给界面用的接口
     // ------------------------------------------------------------------
@@ -219,6 +234,48 @@ public class SongModClient implements ClientModInitializer {
         Minecraft mc = Minecraft.getInstance();
         if (mc != null && mc.player != null) {
             mc.player.connection.sendChat(text);
+        }
+    }
+
+    /** 发送一条命令：以 / 开头的文本走 ClientPacketListener.sendCommand（反射兼容各版本）。 */
+    private static void sendCommandText(String cmdWithSlash) {
+        String cmd = cmdWithSlash.startsWith("/") ? cmdWithSlash.substring(1) : cmdWithSlash;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null) {
+            return;
+        }
+        try {
+            Object conn = mc.player.connection;
+            conn.getClass().getMethod("sendCommand", String.class).invoke(conn, cmd);
+        } catch (Throwable t) {
+            sendChat("/" + cmd);
+        }
+    }
+
+    /** 快捷按钮：按按钮配置发送 /msg、/tell（带机器人名）或直接命令 / 聊天。 */
+    public static void sendQuickAction(SongConfig.QuickButton btn) {
+        if (btn == null) {
+            return;
+        }
+        String cmd = btn.command == null ? "" : btn.command.trim();
+        if (cmd.isEmpty()) {
+            feedback("§b[快捷按钮] §e这个按钮还没配置命令（config/songmod.json → quickButtons）");
+            return;
+        }
+        String mode = btn.mode == null ? "msg" : btn.mode.trim().toLowerCase();
+        String bot = btn.botName == null ? "" : btn.botName.trim();
+        if ((mode.equals("msg") || mode.equals("tell")) && !bot.isEmpty()) {
+            String line = "/" + mode + " " + bot + " " + cmd;
+            sendCommandText(line);
+            feedback("§b[快捷按钮] §7已发送 " + line);
+            return;
+        }
+        if (cmd.startsWith("/")) {
+            sendCommandText(cmd);
+            feedback("§b[快捷按钮] §7已执行 " + cmd);
+        } else {
+            sendChat(cmd);
+            feedback("§b[快捷按钮] §7已发送 " + shorten(cmd, 60));
         }
     }
 

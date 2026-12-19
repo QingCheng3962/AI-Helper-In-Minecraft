@@ -2176,8 +2176,9 @@ class Controller:
     # ------------------------------------------------------------------
     # QQ 群内绑定游戏账号 / 群签到 / 活跃积分（v0.4.4）
     # ------------------------------------------------------------------
-    def _qq_bindings_table(self) -> 'storage.JsonTable':
-        return storage.JsonTable(QQ_BINDINGS_FILE, 'qq_bindings')
+    def _qq_bindings_table(self) -> 'storage.BindingTable':
+        # QQ 绑定独立库 qq_bindings.db（MySQL 模式仍走远端 data_qq_bindings，行为不变）
+        return storage.BindingTable(BASE_DIR, QQ_BINDINGS_FILE)
 
     def _qq_points_table(self) -> 'storage.JsonTable':
         return storage.JsonTable(QQ_POINTS_FILE, 'qq_points')
@@ -2285,6 +2286,15 @@ class Controller:
         }
         out.update(extra)
         return out
+
+    def _qq_broadcast_in_game(self, cfg, template: Any, **extra: Any) -> None:
+        """QQ 群签到 / 积分兑换成功后在游戏公屏再喊一遍（模板为空或机器人离线则跳过）。"""
+        raw = str(template or '').strip()
+        if not raw or not getattr(self._engine, 'running', False):
+            return
+        text = _strip_mc_codes(self._qq_fmt(raw, **self._qq_bind_vars(cfg, **extra)))
+        if text:
+            self.send_chat(text)
 
     @staticmethod
     def _qq_sender_id(ev: Dict[str, Any]) -> str:
@@ -2465,6 +2475,8 @@ class Controller:
         lines: List[str] = []
         info = self._do_checkin(gid, reply=lines.append)
         info = info if isinstance(info, dict) else {}
+        pts = 0
+        balance = self._qq_points_get(gid)
         if info.get('ok'):
             lo = int(cfg.qqCheckinPointsMin or 0)
             hi = int(cfg.qqCheckinPointsMax or 0)
@@ -2474,6 +2486,7 @@ class Controller:
                 if new_total is None:
                     lines.append(f'（{gid} 本次活跃积分 +{pts} 记录失败，请联系管理员）')
                 else:
+                    balance = new_total
                     lines.append(self._qq_fmt(
                         cfg.qqCheckinPointsText,
                         **self._qq_bind_vars(cfg, player=gid, points=pts,
@@ -2484,6 +2497,12 @@ class Controller:
         if not text:
             text = f'【签到】{gid} 本次签到没有返回结果，请稍后再试。'
         self._qq_send_text(group_id, f'【QQ签到】{sender} → 游戏账号 {gid}\n{text}')
+        # 群里签到成功后在游戏公屏再喊一遍
+        if info.get('ok'):
+            self._qq_broadcast_in_game(cfg, cfg.qqCheckinBroadcastText,
+                                       sender=sender, qq=qq_id, player=gid, points=pts,
+                                       balance=balance, streak=info.get('streak', 0),
+                                       total=info.get('total', 0))
         self._post_ui({'kind': 'log', 'level': 'qq',
                        'message': f'[QQ签到] {sender}({qq_id}) → {gid}：{text.splitlines()[0][:80]}'})
 
@@ -2568,6 +2587,9 @@ class Controller:
             self._qq_send_text(group_id, self._qq_fmt(
                 cfg.qqExchangeText, **self._qq_bind_vars(cfg, player=gid, points=amount,
                                                          value=coins, balance=left, qq=qq_id)))
+            self._qq_broadcast_in_game(cfg, cfg.qqExchangeBroadcastText,
+                                       sender=sender, qq=qq_id, player=gid,
+                                       points=amount, value=coins, balance=left)
             self._post_ui({'kind': 'log', 'level': 'qq',
                            'message': f'[QQ积分兑换] {sender}({qq_id}) → {gid}：'
                                       f'{amount} 积分 → {coins} 游戏币（{command}）'})

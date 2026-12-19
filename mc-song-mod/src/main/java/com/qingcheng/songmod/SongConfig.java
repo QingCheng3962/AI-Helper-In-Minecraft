@@ -9,6 +9,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * Mod 配置，保存在 {@code config/songmod.json}。
@@ -94,6 +97,47 @@ public final class SongConfig {
     /** 一起听名单自动刷新间隔（秒，0=只在打开界面时刷新）。 */
     public int listenRefreshSeconds = 15;
 
+    // ------------------------------------------------------------------
+    // 快捷按钮页（v0.4.4）：按钮名 + 命令 + msg/tell + 机器人名
+    // ------------------------------------------------------------------
+
+    /**
+     * 快捷按钮：在「点歌台」点「快捷按钮」打开，点一下自动发送。
+     *
+     * <ul>
+     *   <li>{@code name}：按钮上显示的名字（如 "签到"）；</li>
+     *   <li>{@code command}：要发送的内容（如 "[Bot]签到" 或 "/点歌 晴天"）；</li>
+     *   <li>{@code mode}：{@code msg}（/msg 机器人 <命令>）或 {@code tell}（/tell 机器人 <命令>）；</li>
+     *   <li>{@code botName}：机器人账号名；留空时直接把 {@code command} 发出去
+     *       （以 / 开头就按命令执行，否则当聊天发）。</li>
+     * </ul>
+     */
+    public static class QuickButton {
+        public String name = "";
+        public String command = "";
+        public String mode = "msg";
+        public String botName = "";
+
+        public QuickButton() {
+        }
+
+        public QuickButton(String name, String command, String mode, String botName) {
+            this.name = name;
+            this.command = command;
+            this.mode = mode;
+            this.botName = botName;
+        }
+    }
+
+    /** 快捷按钮列表（默认给几个常用项；机器人在 config/songmod.json 里改成自己的账号名即可）。 */
+    public List<QuickButton> quickButtons = new ArrayList<>(Arrays.asList(
+            new QuickButton("签到", "[Bot]签到", "msg", ""),
+            new QuickButton("运势", "[Bot]运势", "msg", ""),
+            new QuickButton("幸运值", "[Bot]幸运值", "msg", ""),
+            new QuickButton("积分", "[Bot]积分", "msg", ""),
+            new QuickButton("菜单", "/菜单", "msg", "")
+    ));
+
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     public static SongConfig load() {
@@ -167,6 +211,34 @@ public final class SongConfig {
         lyricTitleFadeOut = clamp(lyricTitleFadeOut, 0, 2000);
         listenRefreshSeconds = clamp(listenRefreshSeconds, 0, 600);
         botTimeoutSeconds = clamp(botTimeoutSeconds, 5, 180);
+        if (quickButtons == null) {
+            quickButtons = new ArrayList<>();
+        }
+        quickButtons.removeIf(b -> b == null);
+        for (QuickButton b : quickButtons) {
+            if (b.name == null) {
+                b.name = "";
+            }
+            if (b.command == null) {
+                b.command = "";
+            }
+            if (b.mode == null || b.mode.trim().isEmpty()) {
+                b.mode = "msg";
+            }
+            b.mode = b.mode.trim().toLowerCase();
+            if (!b.mode.equals("msg") && !b.mode.equals("tell")) {
+                b.mode = "msg";
+            }
+            if (b.botName == null) {
+                b.botName = "";
+            }
+            b.name = b.name.trim();
+            b.command = b.command.trim();
+            b.botName = b.botName.trim();
+            if (b.name.isEmpty()) {
+                b.name = b.command.isEmpty() ? "快捷按钮" : b.command;
+            }
+        }
     }
 
     private static int clamp(int value, int lo, int hi) {

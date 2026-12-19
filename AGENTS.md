@@ -4,13 +4,13 @@
 - **客户端（Thinker / CustomThinker.exe）和服务端插件必须共同更新、共同发版。**
   - 客户端可执行文件：`Thinker`（即 `CustomThinker.exe`）
   - 服务端：Paper 插件 `AIHelperPaper`
-  - 发版时两端使用同一个 `<Version>`：客户端 / 服务端插件当前仍为 `v0.3.10-fixed`（v0.4.x 只动 Python 端与文档，没有重打 Mod / 插件，下次动客户端或服务端时要一起提版本）
+  - 发版时两端使用同一个 `<Version>`：客户端 Mod / 服务端插件当前统一为 `v0.4.4`（自 2026-12-19 重写 AIHelperPaper 与客户端 Mod 起，项目 / 客户端 / 服务端同一版本）
   - 不允许只改一端就发版；变更说明要同时写客户端与服务端影响
 - 产物命名：
   - 客户端 / Mod：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>`
   - 服务端：`AI-Helper-In-Minecraft-<Version>-Server-<GameVersion>`
 - 版本号、README、更新日志、安装器、服务端 `pom.xml` / `plugin.yml` 必须同步。
-- 服务端插件源码在个人博客工作区的 `pl/`，构建产物不进 Git，发布走 Release。
+- 服务端插件源码在 `E:\something\项目\个人博客\pl`（Maven，gson shade；产物 `target/AI-Helper-In-Minecraft-<Version>-Server-1.20-1.26.3.jar`），构建产物不进 Git，发布走 Release。
 
 
 
@@ -82,7 +82,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - Python 改动至少过一遍 `python -m py_compile aafm_py/*.py`。
 - **只改 `aafm_py/` 的 bug 修复不需要重打 jar**；改了 `mc-song-mod/src/**` 或 `fabric.mod.json` 才需要。
 - jar 名格式：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
-- **版本号用语义化（SemVer）**：项目当前 `v0.4.4`；Mod 当前 `0.3.10-fixed`（v0.4.x 只改 Python / 文档，Mod 没重打，跟着改 Mod 版本或重打 jar 才算数，改的话同步 `mc-song-mod/gradle.properties`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- **版本号用语义化（SemVer）**：项目当前 `v0.4.4`；Mod / 服务端插件当前 `0.4.4`（v0.4.4 重写了 AIHelperPaper 与客户端 Mod 并重打全部 jar，后续版本同步改 `mc-song-mod/gradle.properties` 与插件 `pom.xml` / `plugin.yml`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
 - **文档位置**：除 `README.md` / `README_EN.md` 外的 `.md` 一律放 `docs/`；`AGENTS.md` 例外，必须留在根目录（Claude Code / Codex 只从根目录自动加载）。`docs/` 里的文档引用项目其它目录时用 `../` 前缀。
 
 ## 四、几个人肉踩过的坑（别重犯）
@@ -95,7 +95,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 6. **26.2 聊天栏入口**从 `mc.gui.getChat()` 挪到了 `mc.gui.hud.getChat()` → 用反射两条路都试。
 7. 玩家消息 / 指令只认**玩家自己发的**（Mod 里的 `mine` 标记），别人的点歌不能触发我的本地兜底，`[点歌]停止` 只停自己。
 8. **提示词 ≠ 点歌触发词**：`帮助 / 好感度 / 视频推荐 / 今日幸运值` 认的是**「玩家配置 → 触发正则」里配的提示词**（`[DiaoHelper]`、`@DiaoHelper`…，正则，可能用逗号分隔多条），**不是** `[点歌]`。判断要复用 `ai_player._compile_trigger` / `_split_top_level_commas`（`[xxx]` 当字面量、其余当正则），别自己按逗号切。
-9. **QQ 群内工具**（v0.4.4）：`[QQ触发词]绑定游戏账号 <ID>` / `解绑游戏账号` / `换绑游戏账号 <ID>` / `签到` / `积分` / `兑换 <积分>` / `帮助菜单`，触发词是 `qq.toolTrigger`（默认 `[AI工具]`，用户可设成 `[Bot]`）；绑定 / 积分存 `data.db` 的 `qq_bindings` / `qq_points`（key 是游戏账号小写名），唯一绑定、解绑冷却 10 分、绑定满 120 分才可换绑、签到积分 10~20、1 积分 = 1 币、发币命令 `pay {player} {value}` 与全部文案都在 `misc.qq*` 可配（总开关 `qqBindEnabled`）；帮助菜单里的 `[QQ触发词]` 必须替换成配置的触发词。
+9. **QQ 群内工具**（v0.4.4）：`[QQ触发词]绑定游戏账号 <ID>` / `解绑游戏账号` / `换绑游戏账号 <ID>` / `签到` / `积分` / `兑换 <积分>` / `帮助菜单`，触发词是 `qq.toolTrigger`（默认 `[AI工具]`，用户可设成 `[Bot]`）；绑定记录存独立的 `qq_bindings.db`（表 `qq_bindings` 明文列 `qq/game_id/bound_at/unbound_at/nick`，首次自动从老 `data.db` 迁移一次、老表保留；MySQL 模式不变，仍走 `data_qq_bindings`），活跃积分存 `data.db` 的 `qq_points`（key 是游戏账号小写名）；群签到成功 / 积分兑换成功后会在游戏公屏再喊一遍（文案 `misc.qqCheckinBroadcastText` / `misc.qqExchangeBroadcastText`，模板空或机器人离线则跳过）；唯一绑定、解绑冷却 10 分、绑定满 120 分才可换绑、签到积分 10~20、1 积分 = 1 币、发币命令 `pay {player} {value}` 与全部文案都在 `misc.qq*` 可配（总开关 `qqBindEnabled`）；帮助菜单里的 `[QQ触发词]` 必须替换成配置的触发词。
 10. 游戏内 `[Bot]Help` / `[提示词]帮助` **只私聊一条链接**（`misc.helpLink` + `misc.helpLinkText`，`{link}` / `{player}`，默认指向 `docs/help-player.md`），别再改回刷一整页菜单。
 
 ## 五、默认行为约定
