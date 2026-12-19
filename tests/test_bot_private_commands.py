@@ -60,6 +60,16 @@ class PrivateBotCommandTests(unittest.TestCase):
         c._quiz_private.assert_not_called()
         self.assertIn('主世界', c.send_chat.call_args.args[0])
 
+    def test_sentq_prefix_same_as_bot(self):
+        """客户端 Mod 的 [SentQ]xxxx 发送框与服务端 [Bot]xxxx 等价。"""
+        c = self._controller()
+        self.assertTrue(c._maybe_bot_features('Alice', '[SentQ]坐标', '', private=True))
+        req = c._bot_state_req
+        self.assertTrue(c._bot_state_pending[req]['private'])
+        self.assertTrue(c._maybe_bot_movement('Alice', '[SentQ]向前', '', private=True))
+        c.send_chat.assert_not_called()
+        self.assertIn('向', c._quiz_private.call_args.args[1])
+
     def test_private_autofish_and_movement_reply_privately(self):
         c = self._controller()
         self.assertTrue(c._maybe_bot_features('Alice', '[Bot]开始自动钓鱼', '', private=True))

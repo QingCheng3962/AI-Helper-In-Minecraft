@@ -262,6 +262,10 @@ public class SongModClient implements ClientModInitializer {
             feedback("§b[快捷按钮] §e这个按钮还没配置命令（config/songmod.json → quickButtons）");
             return;
         }
+        String prefix = config == null || config.triggerPrefix == null ? "" : config.triggerPrefix.trim();
+        if (!cmd.startsWith("/") && !prefix.isEmpty() && !cmd.startsWith(prefix)) {
+            cmd = prefix + cmd;
+        }
         String mode = btn.mode == null ? "msg" : btn.mode.trim().toLowerCase();
         String bot = btn.botName == null ? "" : btn.botName.trim();
         if ((mode.equals("msg") || mode.equals("tell")) && !bot.isEmpty()) {
@@ -277,6 +281,18 @@ public class SongModClient implements ClientModInitializer {
             sendChat(cmd);
             feedback("§b[快捷按钮] §7已发送 " + shorten(cmd, 60));
         }
+    }
+
+    /** [SentQ] 发送框：把输入内容以 {@code [SentQ]xxxx} 发到聊天（服务端按命令解析）。 */
+    public static void sendSentQ(String text) {
+        String body = text == null ? "" : text.trim();
+        if (body.isEmpty()) {
+            feedback("§b[SentQ] §e先在输入框里填要发送的内容");
+            return;
+        }
+        String line = "[SentQ]" + body;
+        sendChat(line);
+        feedback("§b[SentQ] §7已发送 " + shorten(line, 60));
     }
 
     /** 界面点歌：自用=本地播放；开 API=走 HTTP；否则聊天（带当前倍速）。 */

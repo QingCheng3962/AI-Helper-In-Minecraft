@@ -2,6 +2,7 @@ package com.qingcheng.songmod;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -10,6 +11,7 @@ import java.util.List;
 /**
  * 快捷按钮页（Minecraft 26.x）：读取 config/songmod.json 的 quickButtons，
  * 点按钮自动发送 /msg、/tell（带机器人名）或直接命令 / 聊天。
+ * 顶部输入框可改触发头（如 [Bot]）：非 / 开头的命令会自动拼上这个头，关闭界面时保存。
  */
 public class QuickButtonsScreen extends Screen {
 
@@ -22,6 +24,7 @@ public class QuickButtonsScreen extends Screen {
     private static final int DIM = 0xFF8B949E;
 
     private List<SongConfig.QuickButton> buttons;
+    private EditBox prefixBox;
 
     public QuickButtonsScreen() {
         super(Component.literal("快捷按钮"));
@@ -32,7 +35,7 @@ public class QuickButtonsScreen extends Screen {
     }
 
     private int panelH() {
-        return Math.min(320, Math.max(230, this.height - 24));
+        return Math.min(340, Math.max(250, this.height - 24));
     }
 
     private int panelX() {
@@ -51,13 +54,25 @@ public class QuickButtonsScreen extends Screen {
         int px = panelX();
         int py = panelY();
         int pw = panelW();
+
+        prefixBox = new EditBox(this.font, px + 64, py + 40, 130, 18, Component.literal("[Bot]"));
+        prefixBox.setMaxLength(24);
+        prefixBox.setValue(cfg == null || cfg.triggerPrefix == null ? "" : cfg.triggerPrefix);
+        prefixBox.setResponder(text -> {
+            SongConfig c = SongModClient.settings();
+            if (c != null) {
+                c.triggerPrefix = text == null ? "" : text;
+            }
+        });
+        addRenderableWidget(prefixBox);
+
         int cw = pw - 32;
         int cols = cw >= 330 ? 3 : 2;
         int gap = 6;
         int bw = (cw - (cols - 1) * gap) / cols;
         int bh = 20;
-        int top = py + 54;
-        int maxRows = Math.max(1, (panelH() - 54 - 44) / (bh + gap));
+        int top = py + 68;
+        int maxRows = Math.max(1, (panelH() - 68 - 58) / (bh + gap));
         int limit = Math.min(buttons.size(), cols * maxRows);
         for (int i = 0; i < limit; i++) {
             final SongConfig.QuickButton btn = buttons.get(i);
@@ -72,6 +87,19 @@ public class QuickButtonsScreen extends Screen {
                 .bounds(px + 16, py + panelH() - 30, 96, 18).build());
         addRenderableWidget(Button.builder(Component.literal("关闭"), b -> this.onClose())
                 .bounds(px + pw - 16 - 56, py + panelH() - 30, 56, 18).build());
+    }
+
+    @Override
+    public void onClose() {
+        SongConfig c = SongModClient.settings();
+        if (c != null) {
+            if (prefixBox != null) {
+                c.triggerPrefix = prefixBox.getValue();
+            }
+            c.validate();
+            c.save();
+        }
+        super.onClose();
     }
 
     @Override
@@ -112,14 +140,16 @@ public class QuickButtonsScreen extends Screen {
         int py = panelY();
         int pw = panelW();
         gui.text(this.font, "§b⚡ §f快捷按钮", px + 14, py + 10, TEXT);
-        gui.text(this.font, "§7点击即发送：/msg 或 /tell 机器人；机器人名留空则直接发命令/聊天",
-                px + 16, py + 40, DIM);
+        gui.text(this.font, "§7触发头：", px + 16, py + 45, DIM);
+        gui.text(this.font, "§8如 [Bot]，可留空", px + 200, py + 45, DIM);
         if (buttons == null || buttons.isEmpty()) {
             gui.centeredText(this.font, "§e还没有配置快捷按钮（config/songmod.json → quickButtons）",
                     px + pw / 2, py + panelH() / 2, TEXT);
         }
-        gui.text(this.font, "§8改按钮：config/songmod.json → quickButtons（name / command / mode: msg|tell / botName）",
-                px + 16, py + panelH() - 44, DIM);
+        gui.text(this.font, "§8触发头会拼在非 / 开头的命令前（如 签到 → [Bot]签到），关闭界面自动保存",
+                px + 16, py + panelH() - 46, DIM);
+        gui.text(this.font, "§8按钮在 config/songmod.json → quickButtons（name / command / mode: msg|tell / botName）",
+                px + 16, py + panelH() - 36, DIM);
     }
 
     @Override

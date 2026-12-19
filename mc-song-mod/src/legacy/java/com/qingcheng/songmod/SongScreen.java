@@ -25,6 +25,7 @@ public class SongScreen extends Screen {
     private static final int DIM = 0xFF8B949E;
 
     private EditBox queryBox;
+    private EditBox sentqBox;
     private Button sendBtn;
     private Button[] speedBtns;
     private SongSlider progress;
@@ -45,7 +46,7 @@ public class SongScreen extends Screen {
     }
 
     private int panelH() {
-        return Math.min(300, Math.max(250, this.height - 24));
+        return Math.min(340, Math.max(280, this.height - 24));
     }
 
     private int panelX() {
@@ -75,6 +76,13 @@ public class SongScreen extends Screen {
         sendBtn = addRenderableWidget(Button.builder(Component.literal("点歌"), b -> sendRequest())
                 .bounds(px + pw - 92, py + 42, 76, 18).build());
 
+        sentqBox = new EditBox(this.font, px + 56, py + 88, cw - 140, 18,
+                Component.literal("SentQ 内容（如 签到 / 绑定QQ 123456 / 菜单）"));
+        sentqBox.setMaxLength(120);
+        addRenderableWidget(sentqBox);
+        addRenderableWidget(Button.builder(Component.literal("发送"), b -> sendSentQ())
+                .bounds(px + pw - 92, py + 88, 76, 18).build());
+
         float[] speeds = SongSpeed.DISPLAY;
         speedBtns = new Button[speeds.length];
         int speedW = Math.min(50, (cw - 40 - 4 * 6) / 5);
@@ -89,7 +97,7 @@ public class SongScreen extends Screen {
                     .bounds(px + 56 + i * (speedW + 6), py + 66, speedW, 16).build());
         }
 
-        progress = new SongSlider(px + 16, py + 100, cw, 18, 0.0,
+        progress = new SongSlider(px + 16, py + 114, cw, 18, 0.0,
                 (slider, value) -> {
                     lastProgressTouch = System.currentTimeMillis();
                     long duration = SongPlayer.durationMs();
@@ -102,12 +110,12 @@ public class SongScreen extends Screen {
         addRenderableWidget(progress);
 
         playPauseBtn = addRenderableWidget(Button.builder(Component.literal("暂停"),
-                b -> SongModClient.togglePause()).bounds(px + 16, py + 126, 84, 18).build());
+                b -> SongModClient.togglePause()).bounds(px + 16, py + 138, 84, 18).build());
         stopBtn = addRenderableWidget(Button.builder(Component.literal("停止"),
-                b -> SongModClient.requestStop()).bounds(px + 106, py + 126, 60, 18).build());
+                b -> SongModClient.requestStop()).bounds(px + 106, py + 138, 60, 18).build());
         lyricBtn = addRenderableWidget(Button.builder(Component.literal("歌词模式"), b -> {
             SongModClient.cycleLyricMode();
-        }).bounds(px + 172, py + 126, 104, 18).build());
+        }).bounds(px + 172, py + 138, 104, 18).build());
         quickBtn = addRenderableWidget(Button.builder(Component.literal("快捷按钮"),
                         b -> SongModClient.openQuickButtons())
                 .bounds(px + pw - 102, py + 6, 70, 18).build());
@@ -125,6 +133,18 @@ public class SongScreen extends Screen {
         }
         SongModClient.requestSong(query);
         queryBox.setValue("");
+    }
+
+    private void sendSentQ() {
+        if (sentqBox == null) {
+            return;
+        }
+        String text = sentqBox.getValue() == null ? "" : sentqBox.getValue().trim();
+        if (text.isEmpty()) {
+            return;
+        }
+        SongModClient.sendSentQ(text);
+        sentqBox.setValue("");
     }
 
     @Override
@@ -210,8 +230,8 @@ public class SongScreen extends Screen {
         gui.fill(px, py + 34, px + pw, py + 35, ACCENT);
         gui.fill(px, py, px + 3, py + ph, ACCENT);
         gui.fill(px + 12, py + 38, px + pw - 12, py + 62, 0x22FFFFFF);
-        gui.fill(px + 12, py + 92, px + pw - 12, py + 122, 0x33FFFFFF);
-        gui.fill(px + 12, py + 148, px + pw - 12, py + ph - 22, 0x2210161F);
+        gui.fill(px + 12, py + 106, px + pw - 12, py + 136, 0x33FFFFFF);
+        gui.fill(px + 12, py + 162, px + pw - 12, py + ph - 22, 0x2210161F);
     }
 
     private void drawTexts(GuiGraphics gui) {
@@ -228,22 +248,23 @@ public class SongScreen extends Screen {
 
         gui.drawString(this.font, "点歌", px + 16, py + 47, DIM);
         gui.drawString(this.font, "倍速", px + 16, py + 70, DIM);
+        gui.drawString(this.font, "SentQ", px + 16, py + 93, DIM);
 
         String title = SongState.title == null || SongState.title.isEmpty()
                 ? "（空闲）" : SongState.title;
-        gui.drawString(this.font, "§f" + shorten(title, 44), px + 16, py + 152, ACCENT2);
+        gui.drawString(this.font, "§f" + shorten(title, 44), px + 16, py + 166, ACCENT2);
         String line = SongState.lyricLine;
         String next = SongState.nextLyricLine;
         if (line != null && !line.isEmpty()) {
             gui.drawCenteredString(this.font, "§b♪ " + shorten(line, 46),
-                    px + pw / 2, py + 172, TEXT);
+                    px + pw / 2, py + 186, TEXT);
             if (next != null && !next.isEmpty()) {
                 gui.drawCenteredString(this.font, "§8" + shorten(next, 46),
-                        px + pw / 2, py + 186, DIM);
+                        px + pw / 2, py + 200, DIM);
             }
         } else if (SongState.lyricsStatus != null && !SongState.lyricsStatus.isEmpty()) {
             gui.drawCenteredString(this.font, "§8" + shorten(SongState.lyricsStatus, 46),
-                    px + pw / 2, py + 176, DIM);
+                    px + pw / 2, py + 190, DIM);
         }
         gui.drawString(this.font, "§8歌名后加倍速例：起风了 1.5 · 聊天 [点歌]歌名 也可点歌 · K 打开",
                 px + 16, py + ph - 16, DIM);

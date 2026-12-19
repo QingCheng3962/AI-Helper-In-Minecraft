@@ -129,12 +129,19 @@ public final class SongConfig {
         }
     }
 
+    /**
+     * 快捷按钮的触发头（默认 {@code [Bot]}）：按钮的 {@code command} 不是以 {@code /}
+     * 开头、也没有自带这个头时，发送前自动在开头拼上（例如 {@code 签到} → {@code [Bot]签到}）。
+     * 可在「快捷按钮」界面顶部输入框里修改。
+     */
+    public String triggerPrefix = "[Bot]";
+
     /** 快捷按钮列表（默认给几个常用项；机器人在 config/songmod.json 里改成自己的账号名即可）。 */
     public List<QuickButton> quickButtons = new ArrayList<>(Arrays.asList(
-            new QuickButton("签到", "[Bot]签到", "msg", ""),
-            new QuickButton("运势", "[Bot]运势", "msg", ""),
-            new QuickButton("幸运值", "[Bot]幸运值", "msg", ""),
-            new QuickButton("积分", "[Bot]积分", "msg", ""),
+            new QuickButton("签到", "签到", "msg", ""),
+            new QuickButton("运势", "运势", "msg", ""),
+            new QuickButton("幸运值", "幸运值", "msg", ""),
+            new QuickButton("积分", "积分", "msg", ""),
             new QuickButton("菜单", "/菜单", "msg", "")
     ));
 
@@ -213,6 +220,13 @@ public final class SongConfig {
         botTimeoutSeconds = clamp(botTimeoutSeconds, 5, 180);
         if (quickButtons == null) {
             quickButtons = new ArrayList<>();
+        }
+        if (triggerPrefix == null) {
+            triggerPrefix = "";
+        }
+        triggerPrefix = triggerPrefix.trim();
+        if (triggerPrefix.length() > 24) {
+            triggerPrefix = triggerPrefix.substring(0, 24);
         }
         quickButtons.removeIf(b -> b == null);
         for (QuickButton b : quickButtons) {

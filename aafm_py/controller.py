@@ -90,6 +90,10 @@ _MC_COLOR_RE = re.compile(
     r'|(?:&|§)#[0-9a-fA-F]{6}'
     r'|(?:&|§)[0-9a-fk-orA-FK-OR]')
 
+# 客户端 Mod 的 SentQ 发送框会发 ``[SentQ]xxxx``；服务端兼容它和 ``[Bot]xxxx`` 两种写法，
+# 解析前统一换成 ``[Bot]`` 交给原有逻辑。
+_SENTQ_RE = re.compile(r'\[SentQ\]', re.I)
+
 # qq_engine.js 用私有区字符标记「真图片/真视频」，避免群友在正文里打
 # ``[图片]`` / ``[视频]`` 时把真正的链接“吃掉”。
 QQ_IMAGE_TOKEN = '\ue000'
@@ -1368,6 +1372,7 @@ class Controller:
                             private: bool = False) -> bool:
         """[Bot]开始/关闭自动钓鱼、[Bot]坐标、[Bot]史莱姆区块、[Bot]时间。"""
         text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
+        text = _SENTQ_RE.sub('[Bot]', text)
         m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
         if not m:
             return False
@@ -3081,8 +3086,9 @@ class Controller:
 
     def _maybe_bot_literal(self, player: str, content: str, raw: str = '',
                            private: bool = False) -> bool:
-        """[Bot]Help / [Bot]运势 / [Bot]签到 等固定菜单命令。"""
+        """[Bot]Help / [Bot]运势 / [Bot]签到 等固定菜单命令（也兼容 [SentQ]xxx）。"""
         text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
+        text = _SENTQ_RE.sub('[Bot]', text)
         m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
         if not m:
             return False
@@ -3105,8 +3111,9 @@ class Controller:
 
     def _maybe_bot_movement(self, player: str, content: str, raw: str = '',
                             private: bool = False) -> bool:
-        """[Bot]向前/后/左/右/左后... 或 [Bot]走到 x,z → 交给 mineflayer 行走。"""
+        """[Bot]向前/后/左/右/左后... 或 [Bot]走到 x,z → 交给 mineflayer 行走（也兼容 [SentQ]xxx）。"""
         text = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(content or raw or ''), flags=re.I).strip()
+        text = _SENTQ_RE.sub('[Bot]', text)
         m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
         if not m:
             return False
@@ -3172,6 +3179,7 @@ class Controller:
         text = (raw or content or '').strip()
         if not text:
             return False
+        text = _SENTQ_RE.sub('[Bot]', text)
         for pat in self._bot_command_patterns():
             try:
                 m = pat.search(text)

@@ -21,18 +21,24 @@
 配置在 `config/songmod.json` 的 `quickButtons` 数组里，每项四个字段：
 
 ```json
+"triggerPrefix": "[Bot]",
 "quickButtons": [
-  { "name": "签到", "command": "[Bot]签到", "mode": "msg", "botName": "" },
-  { "name": "菜单", "command": "/菜单",       "mode": "msg", "botName": "" }
+  { "name": "签到", "command": "签到",  "mode": "msg", "botName": "" },
+  { "name": "菜单", "command": "/菜单", "mode": "msg", "botName": "" }
 ]
 ```
 
+- `triggerPrefix`（**v0.4.4 新增，界面上可直接改**）：触发头，默认 `[Bot]`。点按钮时，如果 `command` 不是 `/` 开头、也没有自带这个头，会自动拼在最前面（如 `签到` → `[Bot]签到`）；留空则不加。在「快捷按钮」界面顶部的输入框里输入（例如 `[Bot]`），关闭界面自动保存到 `config/songmod.json`。
 - `name`：按钮显示的名字；
-- `command`：点按钮要发送/执行的内容（如 `[Bot]签到`、`/点歌 晴天`）；
+- `command`：点按钮要发送/执行的内容（如 `签到`、`/点歌 晴天`，带或不带 `[Bot]` 都行）；
 - `mode`：`msg` → `/msg <botName> <command>`；`tell` → `/tell <botName> <command>`；
 - `botName`：机器人账号名（如 `MyBot`）；**留空**时直接把 `command` 发出去（以 `/` 开头按命令执行，否则当聊天发送，可配合新版 AIHelperPaper 的 `[Bot]xxx` 兼容触发）。
 
-默认自带 5 个按钮：签到 / 运势 / 幸运值 / 积分 / 菜单（`botName` 留空即可直接配合新版服务端插件使用）。
+默认自带 5 个按钮：签到 / 运势 / 幸运值 / 积分 / 菜单（命令不带触发头，由 `triggerPrefix` 自动拼成 `[Bot]签到` 等；`botName` 留空即可直接配合新版服务端插件使用）。
+
+### SentQ 发送框（v0.4.4）
+
+「点歌台」界面「倍速」下方新增一行 **SentQ** 输入框 + 「发送」按钮：输入内容（如 `签到`、`绑定QQ 123456`、`菜单`）点发送，就会在聊天里发出 `[SentQ]<输入内容>`；服务端同时支持 `/` 命令和 `[SentQ]xxx`（以及旧的 `[Bot]xxx`）两种发送方式。输入框发送后自动清空。
 
 ## 构建
 
