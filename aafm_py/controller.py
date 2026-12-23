@@ -64,6 +64,13 @@ AUTH_FAIL_HINTS = (
     '身份验证失败',
 )
 
+# 伺服器登入/等待區卡住時的兜底超時（秒）：引擎連上但一直沒 spawn 就斷開重連。
+LOGIN_STUCK_TIMEOUT_SECONDS = 90
+# 服務端提示「認證完成但自動連接目標伺服器失敗」→ 不等超時直接重連。
+BUILTIN_RECONNECT_TRIGGERS = (
+    'auto-connecting to the target server failed',
+)
+
 
 def _qq_mode_label(qq) -> str:
     ep = qq.active() if hasattr(qq, 'active') else qq
@@ -312,6 +319,10 @@ class Controller:
         self._connecting = False
         self._bot_username: Optional[str] = None
         self._relogin_triggered = False
+        # 等待瀏覽器重登期間不跑普通重連；重新 connect() 或手動斷開時清除。
+        self._relogin_wait = False
+        # connect() 起算，spawn 時清零；超過 LOGIN_STUCK_TIMEOUT_SECONDS 視為卡死。
+        self._login_started_at: Optional[float] = None
 
         # 扩展功能（v0.4.3）：[Bot]坐标 / 时间 / 史莱姆区块 的状态回报 + 投影打印状态
         self._bot_state_req = 0
@@ -534,6 +545,8 @@ class Controller:
         if self._connecting or self.connected:
             return
         self._relogin_triggered = False
+        self._relogin_wait = False
+        self._login_started_at = None
         self._manual_disconnect = False
         self._reconnect_at = None
         self._keep_retry_deadline = None
@@ -549,6 +562,7 @@ class Controller:
             self._post_ui({'kind': 'status', 'text': f'启动失败: {e}'})
             self._connecting = False
             return
+        self._login_started_at = time.time()
 
         if self.ai_player:
             # Reuse the bounded worker across reconnects; a slow old request
@@ -582,6 +596,8 @@ class Controller:
 
     def disconnect(self) -> None:
         self._manual_disconnect = True
+        self._relogin_wait = False
+        self._login_started_at = None
         self._reconnect_at = None
         self._lobby_at = None
         self._kick_lobby_pending = False
@@ -619,8 +635,12 @@ class Controller:
         cfg = self.config.reconnect
         if not cfg.enabled or self._manual_disconnect:
             return
+        if getattr(self, '_relogin_wait', False):
+            # 登入失效已交给 GUI 的重新登入流程，別用舊 token 反覆重連。
+            return
         if self._reconnect_at is not None:
             return
+        self._login_started_at = None
         # Start the keep-retrying window on the first schedule.
         if (getattr(cfg, 'keepRetrying', False) and self._keep_retry_deadline is None
                 and int(cfg.keepRetryMaxMinutes or 0) > 0):
@@ -673,6 +693,8 @@ class Controller:
         self._reconnect_at = None
         if self._manual_disconnect or not self.config.reconnect.enabled:
             return
+        if getattr(self, '_relogin_wait', False):
+            return
         self._post_ui({'kind': 'reconnect', 'state': 'connecting',
                        'attempt': self._reconnect_attempts})
         self._connecting = False
@@ -706,7 +728,10 @@ class Controller:
         cfg = self.config.reconnect
         if not cfg.enabled or self._manual_disconnect:
             return False
-        patterns = cfg.customTriggers or []
+        patterns = list(cfg.customTriggers or [])
+        for _p in BUILTIN_RECONNECT_TRIGGERS:
+            if _p not in patterns:
+                patterns.append(_p)
         s = str(text or '')
         if not patterns or not s:
             return False
@@ -770,6 +795,8 @@ class Controller:
         cfg = self.config.reconnect
         if not cfg.onlineCheckEnabled or self._manual_disconnect:
             return
+        if getattr(self, '_relogin_wait', False):
+            return
         now = time.time()
         interval = max(1, int(cfg.onlineCheckIntervalSeconds or 0))
         retry = max(1, int(cfg.onlineReconnectIntervalSeconds or 0))
@@ -798,6 +825,25 @@ class Controller:
             self._post_ui({'kind': 'log', 'level': 'warn', 'message': '主动连接：尝试重连…'})
             self._connecting = False
             self.connect()
+
+    def _maybe_login_watchdog(self, now: float) -> None:
+        """登录/认证阶段卡住（引擎在跑但一直不 spawn）→ 断开并重新连接。"""
+        started = getattr(self, '_login_started_at', None)
+        if (started is None or self._connected or self._manual_disconnect
+                or not self._connecting):
+            return
+        if now - started < LOGIN_STUCK_TIMEOUT_SECONDS:
+            return
+        waited = max(0, int(now - started))
+        self._login_started_at = None
+        self._connecting = False
+        self._post_ui({'kind': 'log', 'level': 'warn',
+                       'message': f'登录超时：{waited}s 未进入服务器，断开并重新连接…'})
+        try:
+            self._engine.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        self._schedule_reconnect(kicked=False)
 
     # ------------------------------------------------------------------
     # Actions
@@ -2474,11 +2520,12 @@ class Controller:
             self._qq_send_text(group_id, self._qq_fmt(
                 cfg.qqNotBoundText, **self._qq_bind_vars(cfg)))
             return
-        if not getattr(self._engine, 'running', False):
-            self._qq_send_text(group_id, '机器人还没上线（未连接游戏服务器），暂时不能签到，请稍后再试。')
-            return
+        online = bool(getattr(self._engine, 'running', False))
         lines: List[str] = []
-        info = self._do_checkin(gid, reply=lines.append)
+        # 机器人未连接服务器时也允许签到：奖励只入库标记「未发放」(pending)，
+        # 等机器人进入服务器后由 GUI 弹出未发放成员列表让管理员决定发/不发。
+        info = self._do_checkin(gid, reply=lines.append, defer=not online,
+                                qq_id=qq_id, qq_nick=sender)
         info = info if isinstance(info, dict) else {}
         pts = 0
         balance = self._qq_points_get(gid)
@@ -2501,6 +2548,16 @@ class Controller:
         text = '\n'.join(str(x) for x in lines if str(x or '').strip()).strip()
         if not text:
             text = f'【签到】{gid} 本次签到没有返回结果，请稍后再试。'
+        if not online and info.get('ok'):
+            has_pending = False
+            try:
+                has_pending = any(r.get('player') == gid
+                                  for r in self.daily.pending_rewards())
+            except Exception:  # noqa: BLE001
+                has_pending = True
+            if has_pending:
+                text += ('\n（机器人未连接游戏服务器：本次游戏内签到奖励已记录为「未发放」，'
+                         '进入服务器后会提示管理员确认发放。）')
         self._qq_send_text(group_id, f'【QQ签到】{sender} → 游戏账号 {gid}\n{text}')
         # 群里签到成功后在游戏公屏再喊一遍
         if info.get('ok'):
@@ -3386,9 +3443,169 @@ class Controller:
         self._reply_to(player, text, private)
 
     # ------------------------------------------------------------------
+    # 未发放的群签到奖励（机器人离线时签到 → 上线后弹框让管理员确认发/不发）
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _reward_summary_text(reward: Dict[str, Any]) -> str:
+        snap = reward.get('snapshot') or {}
+        day = str(reward.get('day') or '')
+        kind = str(reward.get('kind') or '')
+        if kind == 'money':
+            part = f"金币 {snap.get('money', '')}".strip()
+        elif kind == 'item':
+            part = f"{snap.get('item') or '物品'} x{snap.get('count') or 1}"
+        else:
+            part = kind
+        return f'{day} {part}'.strip()
+
+    def _pending_checkin_groups(self) -> List[Dict[str, Any]]:
+        """把全部 pending 奖励按游戏 ID 归并成弹框条目（含 QQ 号 + 游戏 ID）。"""
+        rows = self.daily.pending_rewards()
+        if not rows:
+            return []
+        bindings: Dict[str, tuple] = {}
+        try:
+            table = self._qq_bindings_table()
+            for qq, rec in (table.load_all() or {}).items():
+                if not isinstance(rec, dict):
+                    continue
+                gid = str(rec.get('game_id') or '').strip()
+                if gid:
+                    bindings.setdefault(gid.lower(), (str(qq), str(rec.get('nick') or '')))
+        except Exception:  # noqa: BLE001
+            pass
+        groups: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            player = str(r.get('player') or '').strip()
+            if not player:
+                continue
+            key = player.lower()
+            grp = groups.setdefault(key, {'player': player, 'qq': '', 'nick': '',
+                                          'keys': [], 'parts': []})
+            snap = r.get('snapshot') or {}
+            qq = str(snap.get('qq') or '').strip()
+            nick = str(snap.get('qq_nick') or '').strip()
+            if qq and not grp['qq']:
+                grp['qq'] = qq
+                grp['nick'] = nick
+            grp['keys'].append({'day': r['day'], 'player': player, 'kind': r['kind']})
+            grp['parts'].append(self._reward_summary_text(r))
+        for key, grp in groups.items():
+            if not grp['qq']:
+                bound = bindings.get(key)
+                if bound:
+                    grp['qq'], grp['nick'] = bound
+        out = sorted(groups.values(), key=lambda g: g['player'].lower())
+        for grp in out:
+            grp['summary'] = '；'.join(x for x in grp['parts'] if x)
+            grp.pop('parts', None)
+        return out
+
+    def _maybe_prompt_pending_checkin(self) -> None:
+        """机器人进入服务器后，把未发放的签到成员列表推给 GUI 弹框。"""
+        groups = self._pending_checkin_groups()
+        if not groups:
+            return
+        self._post_ui({'kind': 'pendingCheckin', 'items': groups})
+        self._post_ui({'kind': 'log', 'level': 'warn',
+                       'message': f'[签到补发] 发现 {len(groups)} 位成员有未发放的签到奖励，'
+                                  f'等待管理员确认。'})
+
+    def resolve_pending_checkin(self, issue: bool,
+                                items: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        """GUI 弹框点「确定」(issue=True 发放) / 「取消」(issue=False 标记已发放)。"""
+        keys: List[tuple] = []
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            for key in it.get('keys') or []:
+                if not isinstance(key, dict):
+                    continue
+                day = str(key.get('day') or '').strip()
+                player = str(key.get('player') or '').strip()
+                kind = str(key.get('kind') or '').strip()
+                if day and player and kind:
+                    keys.append((day, player, kind))
+        if not keys:
+            return {'ok': False, 'message': '没有可处理的未发放签到奖励。'}
+        if not issue:
+            marked = 0
+            try:
+                for day, player, kind in keys:
+                    if self.daily.mark_reward_issued(day, player, kind):
+                        marked += 1
+            except Exception as exc:  # noqa: BLE001
+                self._post_ui({'kind': 'log', 'level': 'error',
+                               'message': f'[签到补发] 标记已发放失败：{exc}'})
+                return {'ok': False, 'message': f'标记失败：{exc}'}
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[签到补发] 已取消发放并标记已发放 {marked} 项。'})
+            return {'ok': True, 'issued': False, 'marked': marked,
+                    'message': f'已标记 {marked} 项为已发放（不发放）。'}
+        if not getattr(self._engine, 'running', False):
+            self._post_ui({'kind': 'log', 'level': 'warn',
+                           'message': '[签到补发] 机器人未连接服务器，暂不发放，'
+                                      '下次进入服务器后再提示。'})
+            return {'ok': False, 'message': '机器人未连接服务器，暂未发放；下次进入服务器后会再次提示。'}
+        try:
+            pending = {(str(r['day']), str(r['player']), str(r['kind'])): r
+                       for r in self.daily.pending_rewards()}
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': f'[签到补发] 读取未发放奖励失败：{exc}'})
+            return {'ok': False, 'message': f'读取失败：{exc}'}
+        selected = [pending[k] for k in keys if k in pending]
+        if not selected:
+            return {'ok': False, 'message': '这些奖励已不在未发放状态。'}
+        try:
+            stats = self._dispatch_checkin_rewards(selected)
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': f'[签到补发] 发放失败：{exc}'})
+            return {'ok': False, 'message': f'发放失败：{exc}'}
+        msg = (f"已发放 {stats.get('submitted', 0)} 项；仍待发放 {stats.get('pending', 0)} 项；"
+               f"结果未确认 {stats.get('unknown', 0)} 项。")
+        level = 'info' if not stats.get('unknown') and not stats.get('pending') else 'warn'
+        self._post_ui({'kind': 'log', 'level': level,
+                       'message': f'[签到补发] 管理员确认发放：{msg}'})
+        return {'ok': True, 'issued': True, **stats, 'message': msg}
+
+    def _dispatch_checkin_rewards(self, rewards: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """逐项 claim → 发送 → 记录结果；异常向上抛给调用方。"""
+        attempted = 0
+        submitted = pending = unknown = 0
+        for reward in rewards:
+            if reward.get('state') != 'pending' or not self.daily.claim_reward(reward):
+                continue
+            attempted += 1
+            command = reward['snapshot']['command']
+            try:
+                self._remember_sent(command)
+                result = self._engine.say_result(command)
+                if result.status not in ('submitted', 'not_sent', 'unknown'):
+                    result = SendResult('unknown', 'invalid_send_result')
+            except Exception as exc:  # noqa: BLE001
+                result = SendResult('unknown', type(exc).__name__)
+            self.daily.finish_reward(reward, result.status, result.error)
+            self._post_ui({'kind': 'log', 'level': 'info' if result.status == 'submitted' else 'warn',
+                           'message': f"[簽到獎勵] {reward.get('player', '')} {reward.get('day', '')} "
+                                      f"{reward.get('kind', '')}：{result.status} {result.error}"})
+            if result.status == 'submitted':
+                submitted += 1
+            elif result.status == 'not_sent':
+                pending += 1
+            else:
+                unknown += 1
+                break
+        return {'attempted': attempted, 'submitted': submitted,
+                'pending': pending, 'unknown': unknown}
+
+    # ------------------------------------------------------------------
     # 每日签到（[提示词]签到）：奖励金钱 / 物品，用配好的两条命令发出去
     # ------------------------------------------------------------------
-    def _do_checkin(self, player: str, private: bool = False, reply=None) -> Dict[str, Any]:
+    def _do_checkin(self, player: str, private: bool = False, reply=None,
+                    defer: bool = False, qq_id: str = '',
+                    qq_nick: str = '') -> Dict[str, Any]:
         cfg = self._misc()
 
         def say(t: str) -> None:
@@ -3430,6 +3647,10 @@ class Controller:
             meta.update(money=money, item=item, count=count, streak=streak, total=total,
                         affinity=affinity_score, tier=tier, tiers=tiers,
                         affinityBoost=boost_pct)
+            if qq_id:
+                meta['qq'] = str(qq_id)
+            if qq_nick:
+                meta['qq_nick'] = str(qq_nick)
             plans = []
             for kind, enabled, template in (
                     ('money', money > 0, cfg.checkinMoneyCmd),
@@ -3450,24 +3671,11 @@ class Controller:
             return info
         attempted = False
         try:
-            for reward in self.daily.rewards(player, info['day']):
-                if reward['state'] != 'pending' or not self.daily.claim_reward(reward):
-                    continue
-                attempted = True
-                command = reward['snapshot']['command']
-                try:
-                    self._remember_sent(command)
-                    result = self._engine.say_result(command)
-                    if result.status not in ('submitted', 'not_sent', 'unknown'):
-                        result = SendResult('unknown', 'invalid_send_result')
-                except Exception as exc:  # noqa: BLE001
-                    result = SendResult('unknown', type(exc).__name__)
-                self.daily.finish_reward(reward, result.status, result.error)
-                self._post_ui({'kind': 'log', 'level': 'info' if result.status == 'submitted' else 'warn',
-                               'message': f"[簽到獎勵] {player} {reward['day']} {reward['kind']}："
-                                          f"{result.status} {result.error}"})
-                if result.status == 'unknown':
-                    break
+            to_send = [r for r in self.daily.rewards(player, info['day'])
+                       if r['state'] == 'pending']
+            if not defer:
+                stats = self._dispatch_checkin_rewards(to_send)
+                attempted = bool(stats.get('attempted'))
             rewards = self.daily.rewards(player, info['day'])
         except Exception:  # noqa: BLE001
             say(f'【簽到】{player} 獎勵紀錄讀寫失敗，已停止發送；請管理者核對，勿盲目補發。')
@@ -5251,6 +5459,7 @@ class Controller:
                 self._maybe_proactive_reconnect()
                 self._maybe_auto_lobby()
                 self._maybe_online_check()
+                self._maybe_login_watchdog(now)
                 self._maybe_daily_rotate()
                 try:
                     self.quiz.tick()
@@ -5347,6 +5556,7 @@ class Controller:
         elif event == 'spawn':
             self._connected = True
             self._connecting = False
+            self._login_started_at = None
             self._reconnect_attempts = 0
             self._reconnect_at = None
             self._keep_retry_deadline = None
@@ -5374,6 +5584,11 @@ class Controller:
             self._auto_lobby_at = None
             self._online_next_check = None
             self._online_retry_at = None
+            try:
+                self._maybe_prompt_pending_checkin()
+            except Exception as exc:  # noqa: BLE001
+                self._post_ui({'kind': 'log', 'level': 'warn',
+                               'message': f'[签到补发] 检查未发放奖励失败：{exc}'})
         elif event == 'players':
             # 引擎回的在线名单（群发私信用；也顺手给 UI 更新一下）
             players = ev.get('players') or []
@@ -5385,6 +5600,7 @@ class Controller:
             was_connected = self._connected
             self._connected = False
             self._connecting = False
+            self._login_started_at = None
             if self.ai_player:
                 self.ai_player.set_online(False)
             self._post_ui({'kind': 'status', 'text': '被踢出服务器'})
@@ -5408,18 +5624,21 @@ class Controller:
                                'message': f'{friendly}{extra}。已进入退避重试，不会一直刷屏；'
                                           f'等对方恢复后会自动连上。'})
         elif event == 'error':
+            self._login_started_at = None
             self._post_ui({'kind': 'log', 'level': 'error',
                            'message': 'Bot 错误: ' + ev.get('message', '')})
             self._maybe_request_relogin(ev.get('message', ''))
         elif event == 'end':
             self._connected = False
             self._connecting = False
+            self._login_started_at = None
             if self.ai_player:
                 self.ai_player.set_online(False)
             reason = ev.get('reason') or ''
             self._post_ui({'kind': 'status', 'text': '连接已结束'})
             self._post_ui({'kind': 'disconnected', 'reason': reason})
-            if not self._manual_disconnect and reason != 'quit':
+            if (not self._manual_disconnect and reason != 'quit'
+                    and not getattr(self, '_relogin_wait', False)):
                 self._schedule_reconnect(kicked=False)
         elif event == 'chatSent':
             text = ev.get('text', '')
@@ -5513,7 +5732,8 @@ class Controller:
         """When a LittleSkin session appears invalid, ask the GUI to re-login once.
 
         Returns True when a re-login was requested (the GUI drives the reconnect),
-        so the caller can skip the generic auto-reconnect.
+        so the caller can skip the generic auto-reconnect. 普通重连同时被挂起，
+        避免拿失效 token 反复重试（旧日志里会连刷多次「访问令牌无效」）。
         """
         if self._relogin_triggered:
             return False
@@ -5522,8 +5742,24 @@ class Controller:
         if not _is_auth_failure(text):
             return False
         self._relogin_triggered = True
+        self._relogin_wait = True
+        self._reconnect_at = None
+        self._connecting = False
+        self._connected = False
+        self._login_started_at = None
+        if self.ai_player:
+            self.ai_player.set_online(False)
+        try:
+            self._engine.stop()
+        except Exception:  # noqa: BLE001
+            pass
         self._post_ui({'kind': 'reloginNeeded', 'message': str(text or '')})
         return True
+
+    def clear_relogin_wait(self) -> None:
+        """GUI 启动重新登录失败时调用：恢复普通重连/手动连接能力。"""
+        self._relogin_wait = False
+        self._relogin_triggered = False
 
     def _post_ui(self, ev: Dict[str, Any]) -> None:
         if isinstance(ev, dict) and ev.get('kind') == 'log':
@@ -5549,28 +5785,78 @@ class Controller:
     # ------------------------------------------------------------------
     # Log persistence (low level)
     # ------------------------------------------------------------------
-    def record_log(self, text) -> None:
+    def record_log(self, text, level: str = 'info') -> None:
         """Record a UI-originated log line into the persistent log buffer."""
-        self.log_saver.add(text)
+        try:
+            self.log_saver.add(text, level)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _record_ui_event(self, ev: Dict[str, Any]) -> None:
-        """Mirror backend UI events into the persistent log buffer.
+        """Mirror every user-visible backend event into the persistent log.
 
         Server chat / announcements / command output (``kind == 'log'`` with
-        level ``server``) and private messages all funnel through here, so every
-        server message is saved even if it is never read from the GUI.
+        level ``server``), private messages, action bars, connection states,
+        errors/warnings and everything else shown in the app are saved here so
+        the TXT/HTML log is a complete record even if nobody watches the GUI.
         """
         if not isinstance(ev, dict):
             return
+        saver = getattr(self, 'log_saver', None)
+        if saver is None:
+            return
         kind = ev.get('kind')
         if kind == 'log':
-            self.log_saver.add(ev.get('message', ''))
+            saver.add(ev.get('message', ''), ev.get('level', 'info'))
         elif kind == 'chat':
             prefix = '[私聊] ' if ev.get('private') else ''
-            self.log_saver.add(
-                f'{prefix}{ev.get("player", "?")}: {ev.get("content", "")}')
+            saver.add(f'{prefix}{ev.get("player", "?")}: {ev.get("content", "")}',
+                      'info')
         elif kind == 'actionBar':
-            self.log_saver.add(f'[ActionBar] {ev.get("text", "")}')
+            saver.add(f'[ActionBar] {ev.get("text", "")}', 'info')
+        elif kind == 'status':
+            text = str(ev.get('text') or '').strip()
+            if text:
+                saver.add(f'[状态] {text}', 'info')
+        elif kind == 'spawn':
+            who = str(ev.get('username') or '').strip()
+            players = ev.get('players') or []
+            line = f'[进入服务器] {who or "?"}'
+            if players:
+                line += f'；在线玩家: {", ".join(str(p) for p in players)}'
+            saver.add(line, 'info')
+        elif kind == 'disconnected':
+            reason = str(ev.get('reason') or '').strip() or '未知'
+            saver.add(f'[连接断开] {reason}', 'warn')
+        elif kind == 'reconnect':
+            state = ev.get('state')
+            if state == 'scheduled':
+                saver.add(f"自动重连：{ev.get('delay', 0)}s 后第 {ev.get('attempt')}/"
+                          f"{ev.get('max')} 次", 'warn')
+            elif state == 'connecting':
+                saver.add(f"自动重连：正在连接（第 {ev.get('attempt')} 次）", 'warn')
+            elif state == 'giveup':
+                saver.add(f"自动重连已放弃（已尝试 {ev.get('attempts')} 次）", 'error')
+        elif kind == 'reloginNeeded':
+            saver.add(f'LittleSkin 登录失效: {ev.get("message", "")}', 'error')
+        elif kind == 'qqStatus':
+            saver.add(f'[QQ状态] {ev.get("state", "")}', 'info')
+        elif kind == 'health':
+            saver.add(f'[状态] 生命值 {ev.get("health")} 饥饿 {ev.get("food")}', 'info')
+        elif kind == 'pendingCheckin':
+            items = ev.get('items') or []
+            saver.add(f'[签到补发] 待确认未发放成员 {len(items)} 位', 'warn')
+            for it in items:
+                if isinstance(it, dict):
+                    qq = it.get('qq') or '未绑定QQ'
+                    saver.add(f"[签到补发] QQ {qq} → 游戏账号 {it.get('player', '?')}"
+                              f"（{it.get('summary', '')}）", 'warn')
+        elif kind in ('bookStock', 'bookResult', 'printerResult'):
+            saver.add(f'[{kind}] {ev.get("message", "")}',
+                      'info' if ev.get('ok', True) else 'warn')
+        elif kind == 'printerAsk':
+            saver.add(f'[投影打印] ({ev.get("x")}, {ev.get("y")}, {ev.get("z")}) '
+                      f'{ev.get("name", "")} 出错：{ev.get("reason", "")}', 'warn')
 
     def tick_log_save(self) -> None:
         """Flush the log buffer when the calendar day rolls over."""

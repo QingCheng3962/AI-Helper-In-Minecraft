@@ -2749,6 +2749,11 @@ class CtkApp:
         self.log_box.insert('end', _fmt_time() + text + '\n')
         self.log_box.configure(state='disabled')
         self.log_box.see('end')
+        if not getattr(self, '_from_backend', False):
+            try:
+                self.controller.record_log(text, level)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _clear_log(self) -> None:
         self.log_box.configure(state='normal')
@@ -2785,6 +2790,38 @@ class CtkApp:
             self._update_printer_progress(ev)
         elif kind == 'printerAsk':
             self._ask_printer_error(ev)
+        elif kind == 'pendingCheckin':
+            self._show_pending_checkin(ev.get('items') or [])
+
+    def _show_pending_checkin(self, items):
+        """机器人进入服务器后：弹出未发放签到成员列表，确定发放 / 取消标记已发放。"""
+        items = [it for it in (items or []) if isinstance(it, dict)]
+        if not items:
+            return
+        if getattr(self, '_pending_checkin_dialog', False):
+            return
+        self._pending_checkin_dialog = True
+        try:
+            lines = ['以下成员有未发放的签到奖励：', '']
+            for it in items:
+                qq = str(it.get('qq') or '').strip() or '未绑定QQ'
+                player = str(it.get('player') or '?')
+                summary = str(it.get('summary') or '').strip()
+                row = f'QQ {qq}  →  游戏账号 {player}'
+                if summary:
+                    row += f'  （{summary}）'
+                lines.append(row)
+            lines += ['', '点击「确定」立即发放这些奖励；点击「取消」不再发放，并直接标记为已发放。']
+            ok = messagebox.askokcancel('未发放的签到奖励', '\n'.join(lines))
+            try:
+                res = self.controller.resolve_pending_checkin(bool(ok), items)
+            except Exception as exc:  # noqa: BLE001
+                messagebox.showerror('未发放的签到奖励', f'处理失败：{exc}')
+                return
+            if isinstance(res, dict) and not res.get('ok'):
+                messagebox.showwarning('未发放的签到奖励', str(res.get('message') or '处理失败'))
+        finally:
+            self._pending_checkin_dialog = False
 
     def _refresh_song(self) -> None:
         try:
@@ -2816,12 +2853,15 @@ class CtkApp:
     def _poll(self) -> None:
         if self._closed:
             return
+        self._from_backend = True
         try:
             for ev in self.controller.drain_ui(200):
                 self._handle_event(ev)
             self._refresh_song()
         except Exception as exc:  # noqa: BLE001
             print('[ctk] poll error:', exc)
+        finally:
+            self._from_backend = False
         self.root.after(200, self._poll)
 
     def _on_close(self) -> None:

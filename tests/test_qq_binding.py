@@ -223,8 +223,17 @@ class QqBindingTest(unittest.TestCase):
         ctrl._handle_qq_command(self.msg('[AI工具]绑定游戏账号 Steve'))
         ctrl._engine.running = False
         self.assertTrue(ctrl._handle_qq_command(self.msg('[AI工具]签到')))
-        self.assertIn('还没上线', ctrl._qq.last)
+        text = ctrl._qq.last
+        self.assertIn('【QQ签到】', text)
+        self.assertIn('未发放', text)
+        # 离线也允许签到：奖励入库标记未发放，等上线后弹框确认
         ctrl._engine.say_result.assert_not_called()
+        self.assertTrue(ctrl.daily.is_signed('Steve'))
+        pending = ctrl.daily.pending_rewards()
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]['player'], 'Steve')
+        self.assertEqual(pending[0]['state'], 'pending')
+        self.assertEqual(pending[0]['snapshot'].get('qq'), '12345')
 
     def test_qq_checkin_sends_reward_and_points(self):
         ctrl = self.make_controller()

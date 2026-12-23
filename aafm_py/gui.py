@@ -3108,17 +3108,20 @@ class AiPlayerGUI:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _append_log(self, text: str, tag: str = 'info') -> None:
+    def _append_log(self, text: str, tag: str = 'info', record=None) -> None:
         stamp = time.strftime('[%H:%M:%S] ')
         self.log_text.configure(state='normal')
         self.log_text.insert('end', stamp + text + '\n', tag)
         self.log_text.see('end')
         self.log_text.configure(state='disabled')
-        # Backend events are already saved by the controller; only record the
-        # lines the GUI itself originates (settings saved, manual actions...).
-        if not getattr(self, '_from_backend', False):
+        # Backend events are already saved by the controller; GUI-originated
+        # lines (including ones printed while handling a backend event, e.g.
+        # relogin prompts) are saved explicitly with their level.
+        if record is None:
+            record = not getattr(self, '_from_backend', False)
+        if record:
             try:
-                self.controller.record_log(text)
+                self.controller.record_log(text, tag)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -4371,17 +4374,20 @@ class AiPlayerGUI:
         if self._relogin_pending:
             return
         if self.var_auth_type.get() != 'littleskin':
+            self.controller.clear_relogin_wait()
             return
         if not self._gather_config():
+            self.controller.clear_relogin_wait()
             return
         if not self._spawn_console(['node', '3rdparty_auth.js', 'relogin']):
+            self.controller.clear_relogin_wait()
             return
         self._relogin_pending = True
         self._relogin_baseline = self._profile_mtime()
         self._relogin_stable_since = 0.0
         self.status_label.config(text='登录失效，正在浏览器重新登录…', foreground='#ffb74d')
         self._append_log('LittleSkin 登录已失效。已自动打开浏览器进行重新登录，'
-                         '完成后将自动重新连接。', 'warn')
+                         '完成后将自动重新连接。', 'warn', record=True)
 
     def _check_relogin_progress(self):
         if not self._relogin_pending:
@@ -4439,6 +4445,36 @@ class AiPlayerGUI:
             self._refresh_auth_label()
         self.root.after(100, self._poll_ui)
 
+    def _show_pending_checkin(self, items):
+        """机器人进入服务器后：弹出未发放签到成员列表，确定发放 / 取消标记已发放。"""
+        items = [it for it in (items or []) if isinstance(it, dict)]
+        if not items:
+            return
+        if getattr(self, '_pending_checkin_dialog', False):
+            return
+        self._pending_checkin_dialog = True
+        try:
+            lines = ['以下成员有未发放的签到奖励：', '']
+            for it in items:
+                qq = str(it.get('qq') or '').strip() or '未绑定QQ'
+                player = str(it.get('player') or '?')
+                summary = str(it.get('summary') or '').strip()
+                row = f'QQ {qq}  →  游戏账号 {player}'
+                if summary:
+                    row += f'  （{summary}）'
+                lines.append(row)
+            lines += ['', '点击「确定」立即发放这些奖励；点击「取消」不再发放，并直接标记为已发放。']
+            ok = messagebox.askokcancel('未发放的签到奖励', '\n'.join(lines))
+            try:
+                res = self.controller.resolve_pending_checkin(bool(ok), items)
+            except Exception as exc:  # noqa: BLE001
+                messagebox.showerror('未发放的签到奖励', f'处理失败：{exc}')
+                return
+            if isinstance(res, dict) and not res.get('ok'):
+                messagebox.showwarning('未发放的签到奖励', str(res.get('message') or '处理失败'))
+        finally:
+            self._pending_checkin_dialog = False
+
     def _handle_ui_event(self, ev):
         kind = ev.get('kind')
         if kind == 'status':
@@ -4492,6 +4528,8 @@ class AiPlayerGUI:
         elif kind == 'reloginNeeded':
             self._append_log(f'LittleSkin 登录失效: {ev.get("message", "")}', 'error')
             self._start_relogin()
+        elif kind == 'pendingCheckin':
+            self._show_pending_checkin(ev.get('items') or [])
         elif kind in ('printerProgress', 'printerResult'):
             self._update_printer_progress(ev)
         elif kind == 'printerAsk':

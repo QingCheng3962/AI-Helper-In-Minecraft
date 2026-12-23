@@ -371,6 +371,26 @@ class DailyDB:
             return [dict(day=r[0], player=r[1], kind=r[2], snapshot=json.loads(r[3]),
                          state=r[4], attempts=r[5], last_error=r[6]) for r in rows]
 
+    def pending_rewards(self) -> List[Dict[str, Any]]:
+        """全部「未發放」(pending) 獎勵，跨玩家 / 跨日；供上線後彈框補發使用。"""
+        with self._lock:
+            rows = self.conn.execute(
+                'SELECT day, player, kind, snapshot, state, attempts, last_error '
+                'FROM checkin_rewards WHERE state=? '
+                "ORDER BY player, day, CASE kind WHEN 'money' THEN 0 ELSE 1 END",
+                ('pending',)).fetchall()
+            return [dict(day=r[0], player=r[1], kind=r[2], snapshot=json.loads(r[3]),
+                         state=r[4], attempts=r[5], last_error=r[6]) for r in rows]
+
+    def mark_reward_issued(self, day: str, player: str, kind: str) -> bool:
+        """把一項 pending 獎勵直接標記為已發放（管理員選擇不再發放）。"""
+        with self._lock, self.conn:
+            cur = self.conn.execute(
+                "UPDATE checkin_rewards SET state='submitted', last_error=?, updated=? "
+                "WHERE day=? AND player=? AND kind=? AND state='pending'",
+                ('cancelled_by_admin', time.time(), str(day), str(player), str(kind)))
+            return cur.rowcount == 1
+
     def claim_reward(self, reward: Dict[str, Any]) -> bool:
         with self._lock, self.conn:
             cur = self.conn.execute(
