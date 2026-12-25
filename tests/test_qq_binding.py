@@ -47,6 +47,7 @@ class QqBindingTest(unittest.TestCase):
             self.db.close()
         c = Controller.__new__(Controller)
         c.config = AppConfig()
+        c.config.misc.checkinTimeBonusEnabled = False
         c.config.qq.toolTrigger = trigger
         c.config.misc.checkinMoneyMin = c.config.misc.checkinMoneyMax = 20
         c.config.misc.checkinItem = ''

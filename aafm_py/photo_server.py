@@ -802,10 +802,27 @@ def _mc_html(value) -> str:
         if strike:
             styles.append('text-decoration:line-through')
         escaped = _html.escape(chunk)
-        if styles:
-            out.append('<span style="%s">%s</span>' % (';'.join(styles), escaped))
+        # 聊天记录里的 URL 自动转成可点击超链接（新窗口打开，样式继承当前颜色）
+        parts = re.split(r'(https?://[^\s<>]+)', escaped)
+        if len(parts) > 1:
+            rendered = []
+            for part in parts:
+                if re.match(r'^https?://', part):
+                    core = part.rstrip('.,;:!?)]}，。；：！？）】"')
+                    tail = part[len(core):]
+                    rendered.append(
+                        '<a class="chat-link" href="%s" target="_blank" '
+                        'rel="noopener noreferrer" style="color:inherit;text-decoration:underline">%s</a>%s'
+                        % (core, core, tail))
+                else:
+                    rendered.append(part)
+            html_text = ''.join(rendered)
         else:
-            out.append(escaped)
+            html_text = escaped
+        if styles:
+            out.append('<span style="%s">%s</span>' % (';'.join(styles), html_text))
+        else:
+            out.append(html_text)
 
     pos = 0
     for m in _COLOR_RE.finditer(text):
@@ -1088,6 +1105,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
                  'function style(){var s=[];if(color)s.push("color:"+fit(color));if(bold)s.push("font-weight:700");if(italic)s.push("font-style:italic");if(under)s.push("text-decoration:underline");if(strike)s.push("text-decoration:line-through");return s.join(";");}'
                  'function flush(){if(!buf)return;var st=style();var q=String.fromCharCode(34);out+=st?("<span style="+q+st+q+">"+mcEsc(buf)+"</span>"):mcEsc(buf);buf="";}'
                  'var re=/[&\\u00a7]#[0-9a-f]{6}|[&\\u00a7]x(?:[&\\u00a7]?[0-9a-f]){6}|[&\\u00a7][0-9a-fk-or]/gi,m,last=0;while((m=re.exec(text))){buf+=text.slice(last,m.index);flush();var token=m[0],c=token.charAt(1).toLowerCase();if(token.charAt(1)==="#"){color="#"+token.slice(2).toLowerCase();bold=italic=under=strike=false;}else if(c==="x"){var hx=token.slice(2).replace(/[^0-9a-f]/gi,"");if(hx.length>=6){color="#"+hx.slice(0,6).toLowerCase();bold=italic=under=strike=false;}}else if(colors[c]){color=colors[c];bold=italic=under=strike=false;}else if(c==="l")bold=true;else if(c==="o")italic=true;else if(c==="n")under=true;else if(c==="m")strike=true;else if(c==="r"){color="";bold=italic=under=strike=false;}last=re.lastIndex;}buf+=text.slice(last);flush();return out;}'
+                 'function linkifyChat(root){try{var w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null,false),arr=[];while(w.nextNode())arr.push(w.currentNode);arr.forEach(function(n){var t=n.nodeValue||"";if(!/https?:\\/\\//i.test(t))return;var re=/https?:\\/\\/[^\\s<>]+/g,m,last=0,hit=false,frag=document.createDocumentFragment();while((m=re.exec(t))){hit=true;if(m.index>last)frag.appendChild(document.createTextNode(t.slice(last,m.index)));var u=m[0],tail="";var mm=u.match(/[.,;:!?)\\]]+$/);if(mm){tail=mm[0];u=u.slice(0,-tail.length);}var a=document.createElement("a");a.href=u;a.textContent=u;a.target="_blank";a.rel="noopener noreferrer";a.style.color="inherit";a.style.textDecoration="underline";frag.appendChild(a);if(tail)frag.appendChild(document.createTextNode(tail));last=m.index+m[0].length;}if(hit){if(last<t.length)frag.appendChild(document.createTextNode(t.slice(last)));n.parentNode.replaceChild(frag,n);}});}catch(e){}}'
                  'function add(m){var el=document.createElement("div");el.className="msg kind-"+(m.kind||"player");'
                  'var h=0,src=String(m.tag||m.player||"");for(var i=0;i<src.length;i++){h=(h*31+src.charCodeAt(i))>>>0;}'
                  'el.style.setProperty("--h",String(h%%360));'
@@ -1101,7 +1119,7 @@ def build_chat_day_html(date, messages, title='服务器聊天记录', upload: b
                  'if(m.tag){var b=document.createElement("span");b.className="tag";b.textContent=m.tag;el.appendChild(b);}'
                  'var c=document.createElement("span");c.className="name";'
                  'c.textContent=(m.kind==="server"?"Server":(m.player||"未知"));el.appendChild(c);'
-                 'var e=document.createElement("span");e.className="text";e.innerHTML=mcHtml(m.text||"");el.appendChild(e);'
+                 'var e=document.createElement("span");e.className="text";e.innerHTML=mcHtml(m.text||"");linkifyChat(e);el.appendChild(e);'
                  'list.appendChild(el);}'
                  'function poll(){if(busy)return;busy=true;'
                  'fetch("/chat/data?date="+encodeURIComponent(window.__CHAT_DATE__)+"&since="+last,{cache:"no-store"})'

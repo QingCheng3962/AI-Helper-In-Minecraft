@@ -103,6 +103,7 @@ class ControllerAffinityGains(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         c = Controller.__new__(Controller)
         c.config = AppConfig()
+        c.config.misc.checkinTimeBonusEnabled = False
         c.config.misc.checkinMoneyMin = c.config.misc.checkinMoneyMax = 100
         c.config.misc.checkinItem = ''
         c.config.misc.checkinStreakBonus = 0

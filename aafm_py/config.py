@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 import time
@@ -1016,6 +1017,57 @@ class AffinityConfig:
         self.tierCount = _clamp_int(self.tierCount, 0, 2000)
 
 
+
+def _parse_hhmm(value: str) -> Optional[int]:
+    try:
+        hh, mm = str(value).strip().split(':', 1)
+        h, m = int(hh), int(mm)
+        if not (0 <= h <= 24 and 0 <= m <= 59):
+            return None
+        if h == 24 and m != 0:
+            return None
+        return h * 60 + m
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_checkin_time_slots(raw: Any) -> List[tuple]:
+    """解析签到时段加成串：``00:00-06:00=30;06:00-12:00=0`` → [(start,end,percent)]。"""
+    out = []
+    for part in re.split(r'[;；\n]+', str(raw or '')):
+        part = part.strip()
+        if not part or '=' not in part or '-' not in part:
+            continue
+        span, _, pct_text = part.partition('=')
+        left, _, right = span.partition('-')
+        start, end = _parse_hhmm(left), _parse_hhmm(right)
+        try:
+            pct = int(str(pct_text).strip().rstrip('%'))
+        except (TypeError, ValueError):
+            continue
+        if start is None or end is None or start == end:
+            continue
+        pct = max(0, min(1000, pct))
+        out.append((start, end, pct))
+    return out
+
+
+def checkin_time_bonus_percent(raw: Any, now: Optional[float] = None) -> int:
+    """按当前时刻取签到时段加成百分比（无匹配/配置空 → 0）。"""
+    slots = parse_checkin_time_slots(raw)
+    if not slots:
+        return 0
+    lt = time.localtime(time.time() if now is None else now)
+    minute = lt.tm_hour * 60 + lt.tm_min
+    for start, end, pct in slots:
+        if start < end:
+            if start <= minute < end:
+                return pct
+        else:  # 跨午夜
+            if minute >= start or minute < end:
+                return pct
+    return 0
+
 # 视频推荐来源（GUI「杂项」页的下拉框按这个顺序 + `_VIDEO_SOURCE_KEYS` 对应）
 VIDEO_SOURCES = {
     'anime': '番剧追番榜',        # pgc/web/rank/list?season_type=1
@@ -1084,6 +1136,9 @@ class MiscConfig:
     # 发放命令（两行，各一条）：{player} 玩家、{value} 金钱、{item} 物品 id、{count} 物品数量
     checkinMoneyCmd: str = 'eco give {player} {value}'
     checkinItemCmd: str = 'give {player} {item} {count}'
+    # 签到时段加成（24H，按签到时刻；格式 "HH:MM-HH:MM=百分比;..."，百分比 0=不加成）
+    checkinTimeBonusEnabled: bool = True
+    checkinTimeSlots: str = '00:00-06:00=30;06:00-12:00=0;12:00-18:00=10;18:00-24:00=20'
     # 文案：{player} 玩家、{money}/{value} 金钱、{item} 物品、{count} 数量、
     #       {items} 物品描述（没物品时为空）、{streak} 连签天数、{total} 累计次数、{reward_status} 发奖状态
     checkinText: str = '【签到】{player} 签到已记录；本次奖励 {money} 金币{items}（连续 {streak} 天，累计 {total} 次）。{reward_status}'
@@ -1126,6 +1181,29 @@ class MiscConfig:
     #      {balance} 剩余积分、{streak} 连签天数、{total} 累计签到次数
     qqCheckinBroadcastText: str = '【QQ签到】{sender}（QQ {qq}）已为游戏账号 {player} 完成群签到！'
     qqExchangeBroadcastText: str = '【积分兑换】{sender}（QQ {qq}）为游戏账号 {player} 用 {points} 积分兑换了 {value} 游戏币！'
+
+    # ---------------- 成就达成奖励（v0.4.5 意见 1；机器人兜底识别系统成就广播） ----------------
+    # 验证：只认聊天组件里 translate 为 chat.type.advancement.* 的系统广播，玩家手打无法伪造
+    achievementEnabled: bool = True
+    achievementTaskReward: int = 500
+    achievementGoalReward: int = 1000
+    achievementChallengeReward: int = 1500
+    achievementMoneyCmd: str = 'eco give {player} {value}'
+    # 文案：{player} 玩家、{achievement} 成就名、{money} 金币、{kind} task/goal/challenge
+    achievementText: str = '【成就奖励】{player} 达成了成就 {achievement}，获得 {money} 金币！'
+
+    # ---------------- 补签卡 / 签到翻倍卡（v0.4.5 意见 4/5；活跃积分购买） ----------------
+    # 补签卡：补昨天漏签，恢复连签、累计 +1，不发金币；可囤
+    makeupCardPrice: int = 20
+    # 签到翻倍卡：生效 1/3/5 次，价格分别为 50/100/188 活跃积分；只翻金币奖励
+    doubleCardPrice1: int = 50
+    doubleCardPrice3: int = 100
+    doubleCardPrice5: int = 188
+
+    # ---------------- 游戏内打赏（v0.4.5 意见 6）：[Bot]打赏 <QQ号> <活跃积分> ----------------
+    tipEnabled: bool = True
+    # 公屏播报：{from} 打赏者游戏 ID、{qq} 目标 QQ、{to} 目标绑定的游戏账号、{points} 积分
+    tipBroadcastText: str = '【打赏】{from} 打赏了 QQ {qq}（游戏账号 {to}）{points} 活跃积分！'
 
     # ---------------- 游戏内 Help（v0.4.4：发可配置链接代替长菜单） ----------------
     helpLink: str = DEFAULT_HELP_LINK
@@ -1229,6 +1307,24 @@ class MiscConfig:
                                 or 'eco give {player} {value}')
         self.checkinItemCmd = (str(self.checkinItemCmd or '').strip()
                                or 'give {player} {item} {count}')
+        self.checkinTimeBonusEnabled = bool(self.checkinTimeBonusEnabled)
+        self.checkinTimeSlots = (str(self.checkinTimeSlots or '').strip()
+                                 or '00:00-06:00=30;06:00-12:00=0;12:00-18:00=10;18:00-24:00=20')
+        self.achievementEnabled = bool(self.achievementEnabled)
+        self.achievementTaskReward = _clamp_int(self.achievementTaskReward, 0, 10_000_000)
+        self.achievementGoalReward = _clamp_int(self.achievementGoalReward, 0, 10_000_000)
+        self.achievementChallengeReward = _clamp_int(self.achievementChallengeReward, 0, 10_000_000)
+        self.achievementMoneyCmd = (str(self.achievementMoneyCmd or '').strip()
+                                    or 'eco give {player} {value}')
+        self.achievementText = (str(self.achievementText or '').strip()
+                                or '【成就奖励】{player} 达成了成就 {achievement}，获得 {money} 金币！')
+        self.makeupCardPrice = _clamp_int(self.makeupCardPrice, 0, 10_000_000)
+        self.doubleCardPrice1 = _clamp_int(self.doubleCardPrice1, 0, 10_000_000)
+        self.doubleCardPrice3 = _clamp_int(self.doubleCardPrice3, 0, 10_000_000)
+        self.doubleCardPrice5 = _clamp_int(self.doubleCardPrice5, 0, 10_000_000)
+        self.tipEnabled = bool(self.tipEnabled)
+        self.tipBroadcastText = (str(self.tipBroadcastText or '').strip()
+                                 or '【打赏】{from} 打赏了 QQ {qq}（游戏账号 {to}）{points} 活跃积分！')
         old_checkin_text = ('【签到】{player} 签到成功！获得 {money} 金币{items}'
                            '（连续 {streak} 天，累计 {total} 次）')
         self.checkinText = str(self.checkinText or '').strip()

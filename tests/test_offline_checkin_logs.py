@@ -47,6 +47,7 @@ class OfflineCheckinPendingTest(unittest.TestCase):
     def make_controller(self, running=False):
         c = Controller.__new__(Controller)
         c.config = AppConfig()
+        c.config.misc.checkinTimeBonusEnabled = False
         c.config.misc.checkinMoneyMin = c.config.misc.checkinMoneyMax = 20
         c.config.misc.checkinItem = ''
         c.config.misc.fortuneEnabled = False

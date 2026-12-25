@@ -64,8 +64,12 @@ def _modules_dir(version: str) -> Path:
         return target
     wanted = FABRIC_API_VERSION.get(version, '')
     candidates = []
-    for root in (Path.home() / '.gradle/caches/modules-2/files-2.1',
-                 MOD / '.gradle-home/caches/modules-2/files-2.1'):
+    import os as _os
+    roots = [Path.home() / '.gradle/caches/modules-2/files-2.1',
+             MOD / '.gradle-home/caches/modules-2/files-2.1']
+    if _os.environ.get('GRADLE_USER_HOME'):
+        roots.insert(0, Path(_os.environ['GRADLE_USER_HOME']) / 'caches/modules-2/files-2.1')
+    for root in roots:
         if root.exists():
             candidates.extend(root.rglob('fabric-api-' + wanted + '.jar'))
     if not candidates:
@@ -85,10 +89,13 @@ def _modules_dir(version: str) -> Path:
 def find_jars(version: str) -> list:
     """Minecraft 之外需要的依赖：Fabric API 模块 + gson / fastutil。"""
     jars = [str(p) for p in _modules_dir(version).glob('*.jar')]
+    import os as _os
     caches = [
         Path.home() / '.gradle/caches/modules-2/files-2.1',
         MOD / '.gradle-home/caches/modules-2/files-2.1',
     ]
+    if _os.environ.get('GRADLE_USER_HOME'):
+        caches.insert(0, Path(_os.environ['GRADLE_USER_HOME']) / 'caches/modules-2/files-2.1')
     wanted = ['fabric-loader-', 'brigadier-', 'authlib-', 'jspecify-',
               'datafixerupper-', 'gson-', 'fastutil-']
     picked = {}

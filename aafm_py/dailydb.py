@@ -360,6 +360,75 @@ class DailyDB:
                         'streak': 0, 'total': 0, 'day': day}
             return {'ok': True, 'reason': 'signed', 'streak': streak, 'total': total, 'day': day}
 
+    def makeup_yesterday(self, player: str, day: Optional[str] = None) -> Dict[str, Any]:
+        """补签昨天（只补最近一次漏签；恢复连签、累计 +1，不发当日奖励）。
+
+        只允许「今天还没签到」时补昨天：若今天已签到，昨天是否漏签已无法可靠还原，
+        直接返回 already_signed_today，让玩家不要在签到后再补。
+        """
+        key = str(player or '').strip()
+        day = day or today_str()
+        if not key:
+            return {'ok': False, 'reason': 'invalid_player', 'day': day}
+        ydate = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        prev_end = (date.fromisoformat(ydate) - timedelta(days=1)).isoformat()
+        with self._lock:
+            try:
+                self.ensure_day(day)
+                self.conn.execute('BEGIN IMMEDIATE')
+                today_row = self.conn.execute(
+                    'SELECT 1 FROM checkin WHERE day=? AND player=?', (day, key)).fetchone()
+                if today_row is not None:
+                    self.conn.rollback()
+                    return {'ok': False, 'reason': 'already_signed_today', 'day': ydate}
+                has_yday = self.conn.execute(
+                    'SELECT 1 FROM checkin WHERE day=? AND player=?', (ydate, key)).fetchone()
+                prev = self.conn.execute(
+                    'SELECT last_day, streak, total FROM player_stats WHERE player=?',
+                    (key,)).fetchone()
+                if prev is not None and str(prev[0] or '') == ydate:
+                    self.conn.rollback()
+                    return {'ok': False, 'reason': 'already_signed_yesterday', 'day': ydate}
+                if has_yday is not None:
+                    self.conn.rollback()
+                    return {'ok': False, 'reason': 'already_signed_yesterday', 'day': ydate}
+                streak = 1
+                total = 1
+                if prev is not None:
+                    last_day = str(prev[0] or '')
+                    old_streak = int(prev[1] or 0)
+                    total = int(prev[2] or 0) + 1
+                    if last_day == prev_end:
+                        streak = max(1, old_streak) + 1
+                    elif last_day == day:
+                        # 理论上今天有 checkin 行才会出现 last_day=day；上面已拦截
+                        streak = 1
+                    else:
+                        streak = 1
+                self.conn.execute(
+                    'INSERT INTO checkin(day, player, streak, total, updated) '
+                    'VALUES(?, ?, ?, ?, ?)', (ydate, key, streak, total, time.time()))
+                self.conn.execute(
+                    'INSERT INTO player_stats(player, last_day, streak, total) '
+                    'VALUES(?, ?, ?, ?) ON CONFLICT(player) DO UPDATE SET '
+                    'last_day=excluded.last_day, streak=excluded.streak, total=excluded.total',
+                    (key, ydate, streak, total))
+                self.conn.commit()
+            except Exception as exc:  # noqa: BLE001
+                try:
+                    self.conn.rollback()
+                except Exception:  # noqa: BLE001
+                    conn, self._conn = self._conn, None
+                    if conn is not None:
+                        try:
+                            conn.close()
+                        except Exception:  # noqa: BLE001
+                            pass
+                return {'ok': False, 'reason': 'storage_error', 'day': ydate,
+                        'error': str(exc)}
+            return {'ok': True, 'reason': 'made_up', 'day': ydate,
+                    'streak': streak, 'total': total}
+
     def rewards(self, player: str, day: Optional[str] = None) -> List[Dict[str, Any]]:
         """當日全部項目及歷史未完成項目；舊版沒有快照的簽到不補建獎勵。"""
         with self._lock:

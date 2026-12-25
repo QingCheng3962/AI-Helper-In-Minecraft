@@ -23,7 +23,8 @@ from .dailydb import DailyDB
 from . import dbbackend, docbook, hud, storage
 from .bot_engine import BotEngine, BASE_DIR, SendResult
 from .config import (AiPlayerConfig, AppConfig, BOOK_PROGRESS_FILE,
-                     DEFAULT_BASE_URLS, load_auth_profile, save_json)
+                     DEFAULT_BASE_URLS, checkin_time_bonus_percent,
+                     load_auth_profile, save_json)
 from .log_saver import LogSaver
 from .mc_text import mc_len as _mc_len, mc_clip as _mc_clip
 from .photo_server import (PHOTO_DIR, PhotoServer, cleanup_media_dir,
@@ -39,6 +40,7 @@ NAPCAT_CONFIG_DIR = os.path.join(NAPCAT_INNER_DIR, 'config')
 QQ_ACCOUNTS_FILE = os.path.join(BASE_DIR, 'qq_accounts.json')
 QQ_BINDINGS_FILE = os.path.join(BASE_DIR, 'qq_bindings.json')
 QQ_POINTS_FILE = os.path.join(BASE_DIR, 'qq_points.json')
+QQ_CARDS_FILE = os.path.join(BASE_DIR, 'qq_cards.json')
 # QQ 群内绑定游戏账号规则（v0.4.4）：冷却 / 积分 / 文案都在杂项配置 misc.qqBind* 里
 QQ_GAME_ID_RE = re.compile(r'^[A-Za-z0-9_]{1,16}$')
 
@@ -2153,6 +2155,10 @@ class Controller:
                 f'{t}签到（群签到，奖励发到游戏内 + 送活跃积分）',
                 f'{t}积分（查询活跃积分；{cfg.qqPointExchangeRate} 积分 = 1 游戏币）',
                 f'{t}兑换 <积分数量>（兑换成游戏币）',
+                f'{t}购买补签卡（{getattr(cfg, "makeupCardPrice", 20)} 积分/张）',
+                f'{t}补签（补昨天漏签；恢复连签、累计 +1，不发金币）',
+                f'{t}购买翻倍卡 <1|3|5>（{getattr(cfg, "doubleCardPrice1", 50)}/'
+                f'{getattr(cfg, "doubleCardPrice3", 100)}/{getattr(cfg, "doubleCardPrice5", 188)} 积分）',
             ]
         return '\n'.join(lines)
 
@@ -2297,6 +2303,205 @@ class Controller:
         new_total = max(0, cur + int(delta))
         return new_total if self._qq_points_set(player, new_total) else None
 
+    # ------------------------------------------------------------------
+    # 补签卡 / 签到翻倍卡库存（qq_cards 表，按游戏账号）
+    # ------------------------------------------------------------------
+    def _qq_cards_table(self) -> 'storage.JsonTable':
+        return storage.JsonTable(QQ_CARDS_FILE, 'qq_cards')
+
+    @staticmethod
+    def _qq_cards_norm(rec: Any) -> Dict[str, int]:
+        rec = rec if isinstance(rec, dict) else {}
+        try:
+            makeup = max(0, int(rec.get('makeup') or 0))
+        except (TypeError, ValueError):
+            makeup = 0
+        try:
+            double = max(0, int(rec.get('double') or 0))
+        except (TypeError, ValueError):
+            double = 0
+        return {'makeup': makeup, 'double': double}
+
+    def _qq_cards_get(self, player: str) -> Dict[str, int]:
+        key = self._qq_points_key(player)
+        if not key:
+            return {'makeup': 0, 'double': 0}
+        try:
+            rec = self._qq_cards_table().get(key)
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': f'[卡片] 读取库存失败：{exc}'})
+            return {'makeup': 0, 'double': 0}
+        return self._qq_cards_norm(rec)
+
+    def _qq_cards_set(self, player: str, makeup: int, double: int) -> bool:
+        key = self._qq_points_key(player)
+        if not key:
+            return False
+        try:
+            self._qq_cards_table().set(key, {
+                'player': str(player).strip(),
+                'makeup': max(0, int(makeup)),
+                'double': max(0, int(double)),
+            })
+            return True
+        except Exception as exc:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'error',
+                           'message': f'[卡片] 保存库存失败：{exc}'})
+            return False
+
+    def _qq_cards_add(self, player: str, makeup: int = 0,
+                      double: int = 0) -> Optional[Dict[str, int]]:
+        cur = self._qq_cards_get(player)
+        nm = max(0, cur['makeup'] + int(makeup))
+        nd = max(0, cur['double'] + int(double))
+        if not self._qq_cards_set(player, nm, nd):
+            return None
+        return {'makeup': nm, 'double': nd}
+
+    # ------------------------------------------------------------------
+    # 补签卡 / 翻倍卡（活跃积分购买）与游戏内打赏
+    # ------------------------------------------------------------------
+    def _buy_makeup_card(self, player: str, trigger: str = '/') -> str:
+        cfg = self._misc()
+        price = max(0, int(getattr(cfg, 'makeupCardPrice', 20) or 0))
+        bal = self._qq_points_get(player)
+        if bal < price:
+            return f'【补签卡】活跃积分不足：当前 {bal} 积分，需要 {price} 积分。'
+        if not self._qq_points_set(player, bal - price):
+            return '【补签卡】扣除积分失败，请稍后再试。'
+        cards = self._qq_cards_add(player, makeup=1)
+        if cards is None:
+            self._qq_points_set(player, bal)
+            return '【补签卡】保存卡片失败，积分已退回，请稍后再试。'
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[补签卡] {player} 用 {price} 积分购买 1 张（现有 {cards["makeup"]} 张）'})
+        return (f'【补签卡】已用 {price} 活跃积分购买 1 张补签卡'
+                f'（现有 {cards["makeup"]} 张，剩余 {bal - price} 积分）。'
+                f'用 {trigger}补签 补昨天漏签。')
+
+    def _buy_double_card(self, player: str, qty_text: Any, trigger: str = '/') -> str:
+        cfg = self._misc()
+        qty_raw = str(qty_text or '').strip()
+        prices = {
+            '1': max(0, int(getattr(cfg, 'doubleCardPrice1', 50) or 0)),
+            '3': max(0, int(getattr(cfg, 'doubleCardPrice3', 100) or 0)),
+            '5': max(0, int(getattr(cfg, 'doubleCardPrice5', 188) or 0)),
+        }
+        if qty_raw not in prices:
+            return (f'【翻倍卡】用法：{trigger}购买翻倍卡 1|3|5'
+                    f'（生效 1 次 {prices["1"]} 积分 / 3 次 {prices["3"]} 积分 / 5 次 {prices["5"]} 积分）。')
+        qty = int(qty_raw)
+        price = prices[qty_raw]
+        bal = self._qq_points_get(player)
+        if bal < price:
+            return f'【翻倍卡】活跃积分不足：当前 {bal} 积分，需要 {price} 积分。'
+        if not self._qq_points_set(player, bal - price):
+            return '【翻倍卡】扣除积分失败，请稍后再试。'
+        cards = self._qq_cards_add(player, double=qty)
+        if cards is None:
+            self._qq_points_set(player, bal)
+            return '【翻倍卡】保存卡片失败，积分已退回，请稍后再试。'
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[翻倍卡] {player} 用 {price} 积分购买 {qty} 次（剩余 {cards["double"]} 次）'})
+        return (f'【翻倍卡】已用 {price} 活跃积分购买 {qty} 次签到翻倍'
+                f'（剩余 {cards["double"]} 次，剩余 {bal - price} 积分）。'
+                f'下次签到自动消耗 1 次，金币奖励 ×2（不翻物品）。')
+
+    def _use_makeup_card(self, player: str, trigger: str = '/') -> str:
+        cards = self._qq_cards_get(player)
+        if cards['makeup'] <= 0:
+            return (f'【补签】你没有补签卡。可发送 {trigger}购买补签卡'
+                    f'（{max(0, int(getattr(self._misc(), "makeupCardPrice", 20) or 0))} 活跃积分/张）。')
+        info = self.daily.makeup_yesterday(player)
+        reason = str(info.get('reason') or '')
+        if reason == 'already_signed_today':
+            return '【补签】你今天已经签到过了，补签卡只能补昨天漏签（请在今天签到前使用）。'
+        if reason == 'already_signed_yesterday':
+            return '【补签】昨天已经签过，不需要补签。'
+        if not info.get('ok'):
+            return '【补签】读写签到记录失败，补签卡未扣除，请稍后再试。'
+        after = self._qq_cards_add(player, makeup=-1)
+        left = after['makeup'] if after is not None else max(0, cards['makeup'] - 1)
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[补签] {player} 补签 {info.get("day")} 成功'
+                                  f'（连签 {info.get("streak")} 天 / 累计 {info.get("total")} 次）'})
+        return (f'【补签】{player} 已补签 {info.get("day")}'
+                f'（连续 {info.get("streak")} 天，累计 {info.get("total")} 次）；'
+                f'剩余补签卡 {left} 张。本次补签不发金币奖励。')
+
+    def _tip_command(self, player: str, arg: str, private: bool = False) -> None:
+        cfg = self._misc()
+        if not getattr(cfg, 'tipEnabled', True):
+            self._reply_to(player, '【打赏】打赏功能没开（服主可在「杂项」配置打开）。', private)
+            return
+        m = re.match(r'^(\d{5,12})\s+(\d+)\s*$', str(arg or '').strip())
+        if not m:
+            self._reply_to(player, '【打赏】用法：打赏 <QQ号> <活跃积分>（例：打赏 12345678 50）', private)
+            return
+        qq, amount = m.group(1), int(m.group(2))
+        if amount <= 0:
+            self._reply_to(player, '【打赏】积分数量必须是正整数。', private)
+            return
+        rec = self._qq_binding_get(qq)
+        target = str(rec.get('game_id') or '').strip()
+        if not target:
+            self._reply_to(player, f'【打赏】QQ {qq} 还没有绑定游戏账号，暂时无法打赏。', private)
+            return
+        if target.lower() == str(player or '').strip().lower():
+            self._reply_to(player, '【打赏】不能打赏给自己。', private)
+            return
+        bal = self._qq_points_get(player)
+        if bal < amount:
+            self._reply_to(player, f'【打赏】活跃积分不足：当前 {bal} 积分，想打赏 {amount} 积分。', private)
+            return
+        if not self._qq_points_set(player, bal - amount):
+            self._reply_to(player, '【打赏】扣除积分失败，请稍后再试。', private)
+            return
+        added = self._qq_points_add(target, amount)
+        if added is None:
+            self._qq_points_set(player, bal)
+            self._reply_to(player, '【打赏】入账失败，积分已退回，请稍后再试。', private)
+            return
+        self._reply_to(player,
+                       f'【打赏】已打赏 QQ {qq}（游戏账号 {target}）{amount} 活跃积分，'
+                       f'你剩余 {bal - amount} 积分。', private)
+        try:
+            tpl = str(getattr(cfg, 'tipBroadcastText', '') or '').strip()
+            if tpl and getattr(self._engine, 'running', False):
+                text = _strip_mc_codes(self._qq_fmt(
+                    tpl, **{'from': player, 'qq': qq, 'to': target, 'points': amount}))
+                if text:
+                    self.send_chat(text)
+        except Exception:  # noqa: BLE001
+            pass
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[打赏] {player} → QQ {qq}（{target}）{amount} 活跃积分'})
+
+    def _maybe_card_or_tip_command(self, player: str, body: str,
+                                   private: bool = False) -> bool:
+        """[Bot]购买补签卡 / [Bot]补签 / [Bot]购买翻倍卡 1|3|5 / [Bot]打赏 QQ 积分。"""
+        raw = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(body or ''), flags=re.I).strip()
+        if not raw:
+            return False
+        low = raw.lower()
+        trigger = '/'
+        if low in ('购买补签卡', '买补签卡', '买补签'):
+            self._reply_to(player, self._buy_makeup_card(player, trigger), private)
+            return True
+        if low in ('补签', '补签签到', '使用补签卡'):
+            self._reply_to(player, self._use_makeup_card(player, trigger), private)
+            return True
+        m = re.match(r'^(?:购买|买)翻倍卡(?:\s+(.*))?$', raw)
+        if m:
+            self._reply_to(player, self._buy_double_card(player, m.group(1) or '', trigger), private)
+            return True
+        m = re.match(r'^打赏(?:\s+(.*))?$', raw)
+        if m:
+            self._tip_command(player, m.group(1) or '', private)
+            return True
+        return False
+
     @staticmethod
     def _fmt_wait(seconds: float) -> str:
         s = max(0, int(float(seconds) + 0.999))
@@ -2369,6 +2574,10 @@ class Controller:
         """QQ 群内游戏账号绑定 / 解绑 / 换绑 / 签到 / 积分 / 兑换；返回 True 表示已消费。"""
         if low in ('签到', '打卡', 'checkin', 'check-in', '每日签到'):
             self._qq_checkin_command(group_id, ev)
+            return True
+        if low in ('购买补签卡', '买补签卡', '购买翻倍卡', '买翻倍卡', '补签', '补签签到') \
+                or low.startswith(('购买翻倍卡 ', '买翻倍卡 ')):
+            self._qq_card_command(group_id, ev, rest, low)
             return True
         if low in ('积分', '查询积分', '我的积分', '活跃积分', '积分查询', 'points'):
             self._qq_points_command(group_id, ev)
@@ -2508,6 +2717,31 @@ class Controller:
             cfg.qqChangeSuccessText, **self._qq_bind_vars(cfg, qq=qq_id, old=cur, player=gid)))
         self._post_ui({'kind': 'log', 'level': 'qq',
                        'message': f'[QQ绑定] {sender}({qq_id}) 换绑游戏账号 {cur} → {gid}'})
+
+    def _qq_card_command(self, group_id: str, ev: Dict[str, Any],
+                         rest: str, low: str) -> None:
+        gate = self._qq_account_gate(group_id, ev)
+        if gate is None:
+            return
+        cfg, qq_id, sender = gate
+        trigger = self._qq_tool_trigger()
+        rec = self._qq_binding_get(qq_id)
+        gid = str(rec.get('game_id') or '').strip()
+        if not gid:
+            self._qq_send_text(group_id, self._qq_fmt(
+                cfg.qqNotBoundText, **self._qq_bind_vars(cfg)))
+            return
+        if low in ('补签', '补签签到'):
+            text = self._use_makeup_card(gid, trigger)
+        elif low in ('购买补签卡', '买补签卡'):
+            text = self._buy_makeup_card(gid, trigger)
+        else:
+            m = re.match(r'^(?:购买|买)翻倍卡(?:\s*(.*))?$', rest)
+            arg = (m.group(1) or '').strip() if m else ''
+            text = self._buy_double_card(gid, arg, trigger)
+        self._qq_send_text(group_id, text)
+        self._post_ui({'kind': 'log', 'level': 'qq',
+                       'message': f'[QQ卡片] {sender}({qq_id}) → {gid}：{text.splitlines()[0][:80]}'})
 
     def _qq_checkin_command(self, group_id: str, ev: Dict[str, Any]) -> None:
         gate = self._qq_account_gate(group_id, ev)
@@ -3149,7 +3383,10 @@ class Controller:
         m = re.search(r'(?:^|\s)\[Bot\]\s*(.+)$', text, re.I)
         if not m:
             return False
-        cmd = m.group(1).strip().lower()
+        body = m.group(1).strip()
+        if self._maybe_card_or_tip_command(player, body, private):
+            return True
+        cmd = body.lower()
         if cmd in ('help', '帮助', '菜单', '用法', '?', '？', '功能'):
             self._send_bot_help(player)
             self._post_ui({'kind': 'log', 'level': 'info',
@@ -3247,6 +3484,8 @@ class Controller:
             after = text[m.end():].strip().lstrip('：:，,、 ').strip()
             if not after:
                 continue
+            if self._maybe_card_or_tip_command(player, after, private):
+                return True
             head = after.split()[0] if after.split() else after
             head_low = head.lower()
             if head_low in ('帮助', 'help', '?', '？', '用法', '说明书', '玩法'):
@@ -3618,6 +3857,15 @@ class Controller:
             say(cfg.checkinOffText.replace('{player}', player))
             return {'ok': False, 'reason': 'disabled'}
         meta = {}
+        card_before = self._qq_cards_get(player)
+        double_before = int(card_before.get('double') or 0)
+        time_boost_pct = 0
+        if getattr(cfg, 'checkinTimeBonusEnabled', False):
+            try:
+                time_boost_pct = checkin_time_bonus_percent(
+                    getattr(cfg, 'checkinTimeSlots', ''), time.time())
+            except Exception:  # noqa: BLE001
+                time_boost_pct = 0
 
         def reward_plan(streak: int, total: int):
             lo, hi = int(cfg.checkinMoneyMin or 0), int(cfg.checkinMoneyMax or 0)
@@ -3644,9 +3892,19 @@ class Controller:
                 money = int(round(money * (100 + boost_pct) / 100.0))
                 if count > 0:
                     count = max(1, int(round(count * (100 + boost_pct) / 100.0)))
+            # 每日 24H 签到时段加成（与好感度加成叠乘，只影响金币/物品数量）
+            if time_boost_pct > 0:
+                money = int(round(money * (100 + time_boost_pct) / 100.0))
+                if count > 0:
+                    count = max(1, int(round(count * (100 + time_boost_pct) / 100.0)))
+            # 签到翻倍卡：只翻金币奖励（不翻物品），每次签到消耗 1 次
+            double_used = bool(double_before > 0 and money > 0)
+            if double_used:
+                money *= 2
             meta.update(money=money, item=item, count=count, streak=streak, total=total,
                         affinity=affinity_score, tier=tier, tiers=tiers,
-                        affinityBoost=boost_pct)
+                        affinityBoost=boost_pct, timeBoost=time_boost_pct,
+                        doubleCard=double_used)
             if qq_id:
                 meta['qq'] = str(qq_id)
             if qq_nick:
@@ -3701,6 +3959,10 @@ class Controller:
             say(text + (' ' + status if rewards else ''))
             return info
         money, item, count = meta['money'], meta['item'], meta['count']
+        if meta.get('doubleCard') and info.get('ok'):
+            if self._qq_cards_add(player, double=-1) is None:
+                self._post_ui({'kind': 'log', 'level': 'error',
+                               'message': f'[签到翻倍卡] {player} 消耗次数失败（库存未扣，请管理员核对）'})
         items_txt = f'{item} x{count}' if item else ''
         text = (cfg.checkinText
                 .replace('{player}', player)
@@ -3715,7 +3977,18 @@ class Controller:
                 .replace('{tier}', str(meta.get('tier', 1)))
                 .replace('{tiers}', str(meta.get('tiers', 1)))
                 .replace('{affinity_boost}', str(meta.get('affinityBoost', 0))))
-        say(text.replace('{reward_status}', status) if '{reward_status}' in text else text + ' ' + status)
+        text = text.replace('{time_boost}', str(meta.get('timeBoost', 0)))
+        text = text.replace('{double_card}', '1' if meta.get('doubleCard') else '0')
+        text = text.replace('{reward_status}', status) if '{reward_status}' in text else text + ' ' + status
+        notes = []
+        if meta.get('timeBoost'):
+            notes.append(f'时段加成 +{meta["timeBoost"]}%')
+        if meta.get('doubleCard'):
+            left = max(0, double_before - 1) if info.get('ok') else double_before
+            notes.append(f'翻倍卡生效（金币×2，剩余 {left} 次）')
+        if notes:
+            text += '（' + '，'.join(notes) + '）'
+        say(text)
         if cfg.fortuneEnabled:
             fortune = self._fortune_text(player)
             if fortune:
@@ -4241,6 +4514,69 @@ class Controller:
                 if tail:
                     return tail
         return raw or fallback
+
+    def _handle_advancement(self, ev: Dict[str, Any]) -> None:
+        """机器人兜底：只认聊天组件 translate 为 chat.type.advancement.* 的系统广播。
+
+        玩家在公屏手打「xxx 达成了进度」的组件是 chat.type.text 字面量，不会走到这里，
+        因此伪造文本不会触发奖励；若服主装了 AIHelperPaper，则由插件真实事件权威发放。
+        """
+        cfg = self._misc()
+        if not getattr(cfg, 'achievementEnabled', True):
+            return
+        kind = str(ev.get('kind') or 'task').strip().lower()
+        if kind not in ('task', 'goal', 'challenge'):
+            return
+        player = str(ev.get('player') or '').strip()
+        title = str(ev.get('title') or '').strip()
+        if not QQ_GAME_ID_RE.fullmatch(player) or not title:
+            return
+        if self._is_self_name(player):
+            return
+        key = (player.lower(), kind, title[:120])
+        seen = getattr(self, '_adv_seen', None)
+        if seen is None:
+            seen = {}
+            self._adv_seen = seen
+        now = time.time()
+        if key in seen and now - seen[key] < 3600:
+            return
+        seen[key] = now
+        if len(seen) > 1000:
+            for k in sorted(seen, key=lambda x: seen[x])[:200]:
+                seen.pop(k, None)
+        money = int({
+            'task': getattr(cfg, 'achievementTaskReward', 500),
+            'goal': getattr(cfg, 'achievementGoalReward', 1000),
+            'challenge': getattr(cfg, 'achievementChallengeReward', 1500),
+        }.get(kind, 0) or 0)
+        template = str(getattr(cfg, 'achievementText', '') or '').strip()
+        text = self._qq_fmt(template, **{
+            'player': player, 'achievement': title, 'money': money, 'kind': kind})
+        if money > 0:
+            try:
+                cmd = self._reward_command(getattr(cfg, 'achievementMoneyCmd',
+                                                   'eco give {player} {value}'),
+                                           player, money, '', 0)
+            except Exception as exc:  # noqa: BLE001
+                self._post_ui({'kind': 'log', 'level': 'error',
+                               'message': f'[成就奖励] 命令配置无效（{exc}），{player} 未发奖'})
+                return
+            try:
+                self._remember_sent(cmd)
+                result = self._engine.say_result(cmd)
+                status = getattr(result, 'status', 'unknown')
+                err = getattr(result, 'error', '')
+            except Exception as exc:  # noqa: BLE001
+                status, err = 'unknown', type(exc).__name__
+            self._post_ui({'kind': 'log',
+                           'level': 'info' if status == 'submitted' else 'warn',
+                           'message': f'[成就奖励] {player} 达成「{title}」（{kind}）：'
+                                      f'{money} 金币 {status} {err}'})
+        if text:
+            self._reply_to(player, text, False)
+            self._post_ui({'kind': 'log', 'level': 'info',
+                           'message': f'[成就奖励] {player} → {title}（{kind}，{money} 金币）'})
 
     def _record_chat(self, kind: str, player: str, text: str, tag: str = '') -> None:
         try:
@@ -5490,6 +5826,12 @@ class Controller:
         elif event == 'message':
             # raw system chat; the parsed forms are handled below
             pass
+        elif event == 'advancement':
+            try:
+                self._handle_advancement(ev)
+            except Exception as exc:  # noqa: BLE001
+                self._post_ui({'kind': 'log', 'level': 'warn',
+                               'message': f'[成就奖励] 处理失败：{exc}'})
         elif event == 'serverMessage':
             raw = ev.get('raw') or ''
             if raw.strip():

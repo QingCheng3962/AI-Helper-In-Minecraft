@@ -473,14 +473,119 @@ async function handleClearBook() {
 }
 
 
+
+// --- 服务器 [链接] 还原 & 成就广播校验（v0.4.5 意见 1/2） -----------------
+// 服务器会把公屏的 http(s) 链接替换成「[链接]」文本，但原消息组件里通常保留了
+// clickEvent(open_url)（参考 ChatTools 的点击事件预览）。只在系统/聊天组件 JSON
+// 里提取 open_url，把对应 [链接] 还原成原链接文本；与机器人自己的混淆链接无关。
+function _chatPlainText(node) {
+    if (node == null) return '';
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (Array.isArray(node)) return node.map(_chatPlainText).join('');
+    if (typeof node !== 'object') return '';
+    let out = '';
+    if (typeof node.text === 'string' || typeof node.text === 'number') out += String(node.text);
+    if (typeof node[''] === 'string' || typeof node[''] === 'number') out += String(node['']);
+    if (typeof node.translate === 'string') {
+        const args = Array.isArray(node.with) ? node.with
+            : (Array.isArray(node.arguments) ? node.arguments : []);
+        if (args.length) out += args.map(_chatPlainText).join(' ');
+        else out += String(node.fallback || node.translate);
+    }
+    if (Array.isArray(node.extra)) out += node.extra.map(_chatPlainText).join('');
+    return out;
+}
+
+function _clickOpenUrl(node) {
+    if (!node || typeof node !== 'object') return '';
+    const ce = node.clickEvent || node.click_event;
+    if (!ce || typeof ce !== 'object') return '';
+    const action = String(ce.action || '').toLowerCase();
+    if (action !== 'open_url') return '';
+    let val = ce.value != null ? ce.value : (ce.url != null ? ce.url : ce.uri);
+    if (val && typeof val === 'object') {
+        val = val.url != null ? val.url : (val.value != null ? val.value : val.uri);
+    }
+    const url = String(val || '').trim();
+    return /^https?:\/\//i.test(url) ? url : '';
+}
+
+function _collectLinkUrls(node, inheritedUrl, out) {
+    if (!node || out.length >= 40) return;
+    if (Array.isArray(node)) {
+        for (const item of node) _collectLinkUrls(item, inheritedUrl, out);
+        return;
+    }
+    if (typeof node !== 'object') return;
+    const own = _clickOpenUrl(node);
+    const url = own || inheritedUrl;
+    if (url) {
+        for (const field of ['text', '']) {
+            const val = node[field];
+            if (typeof val === 'string' && val.includes('[链接]')) {
+                const n = val.split('[链接]').length - 1;
+                for (let i = 0; i < n && out.length < 40; i++) out.push(url);
+            }
+        }
+    }
+    for (const key of ['with', 'arguments', 'extra']) {
+        if (Array.isArray(node[key])) _collectLinkUrls(node[key], url, out);
+    }
+}
+
+function _restoreLinkPlaceholders(text, urls) {
+    if (!urls || !urls.length) return text;
+    let i = 0;
+    return String(text).replace(/\[链接\]/g, () => urls[i++] || '[链接]');
+}
+
+function extractAdvancement(json) {
+    let found = null;
+    const walk = (node, depth) => {
+        if (found || !node || depth > 24) return;
+        if (Array.isArray(node)) {
+            for (const item of node) walk(item, depth + 1);
+            return;
+        }
+        if (typeof node !== 'object') return;
+        const tr = typeof node.translate === 'string' ? node.translate : '';
+        const m = /^chat\.type\.advancement\.(task|goal|challenge)$/.exec(tr);
+        if (m) {
+            const args = Array.isArray(node.with) ? node.with
+                : (Array.isArray(node.arguments) ? node.arguments : []);
+            const player = _chatPlainText(args[0]).trim();
+            const title = _chatPlainText(args[1]).trim();
+            if (/^[A-Za-z0-9_]{1,16}$/.test(player) && title) {
+                found = { player, title, kind: m[1] };
+                return;
+            }
+        }
+        for (const key of ['with', 'arguments', 'extra']) {
+            if (Array.isArray(node[key])) walk(node[key], depth + 1);
+        }
+    };
+    walk(json, 0);
+    return found;
+}
+
 bot.on('message', (jsonMsg, position) => {
     if (position === 'game_info') return;
-    const raw = jsonMsg.toString();
+    const jsonObj = jsonMsg && jsonMsg.json ? jsonMsg.json : null;
+    let raw = jsonMsg.toString();
     // toString() 会剥掉 § 颜色代码；toMotd() 保留原版颜色。
     let formatted = raw;
     try {
         if (jsonMsg && typeof jsonMsg.toMotd === 'function') formatted = jsonMsg.toMotd();
     } catch (e) { formatted = raw; }
+    // 把服务器过滤后的 [链接] 按组件 clickEvent(open_url) 还原成原链接（仅用于展示/聊天记录）
+    try {
+        const urls = [];
+        _collectLinkUrls(jsonObj, '', urls);
+        if (urls.length) {
+            raw = _restoreLinkPlaceholders(raw, urls);
+            formatted = _restoreLinkPlaceholders(formatted, urls);
+        }
+    } catch (e) { /* ignore */ }
     emitEvent({ event: 'message', raw, formatted });
 
     if (quiz) quiz.onChat(raw);
@@ -509,6 +614,11 @@ bot.on('message', (jsonMsg, position) => {
     if (raw && raw.trim()) {
         emitEvent({ event: 'serverMessage', raw: raw, formatted: formatted });
     }
+    // 只认真正带 chat.type.advancement.* translate 的系统广播，玩家手打文本不会命中
+    try {
+        const adv = extractAdvancement(jsonObj);
+        if (adv) emitEvent({ event: 'advancement', player: adv.player, title: adv.title, kind: adv.kind });
+    } catch (e) { /* ignore */ }
 });
 
 bot.on('actionBar', (jsonMsg) => {

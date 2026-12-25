@@ -94,6 +94,9 @@ public class SongModClient implements ClientModInitializer {
         // 很多服务器把玩家聊天改格式后当「系统消息」重播：只走 GAME、不走 CHAT
         ClientReceiveMessageEvents.GAME.register((message, overlay) ->
                 onChat(message == null ? "" : message.getString(), false, ""));
+        // 把服务器过滤后的 [链接] 按消息 clickEvent(open_url) 还原成可点击的原链接
+        ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) ->
+                ChatLinkRestorer.restore(message));
 
         openKey = createKeyMapping();
         if (openKey != null) {

@@ -53,6 +53,7 @@ class FaultConnection:
 def controller(daily, engine=None):
     c = Controller.__new__(Controller)
     c.config = AppConfig()
+    c.config.misc.checkinTimeBonusEnabled = False
     c.config.misc.checkinMoneyMin = c.config.misc.checkinMoneyMax = 20
     c.config.misc.checkinItem = ''
     c.daily = daily

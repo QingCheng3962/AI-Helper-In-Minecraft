@@ -11,6 +11,7 @@ v0.3.6-26.11.14 起，运行数据从「一个功能一个 JSON 文件」改成�
 | qq_accounts | qq_accounts.json | 自动写配置用过的 QQ 号 / 昵称 |
 | qq_bindings | （无） | QQ 群内绑定的游戏账号（游戏 ID / 绑定时间 / 解绑冷却） |
 | qq_points | （无） | QQ 群签到获得的活跃积分（按游戏账号累计） |
+| qq_cards | （无） | 补签卡 / 签到翻倍卡库存（按游戏账号累计） |
 
 要点：
 
@@ -43,7 +44,7 @@ BINDINGS_FILE = 'qq_bindings.db'
 
 #: 本库的表（MySQL 模式下统一加 data_ 前缀）
 DATA_TABLES = ('kv', 'affinity', 'prompt_templates', 'qq_accounts', 'qq_bindings',
-               'qq_points', 'meta')
+               'qq_points', 'qq_cards', 'meta')
 
 #: 表结构（加字段请改这里 + 写迁移）
 SCHEMA = (
@@ -59,6 +60,8 @@ SCHEMA = (
     'CREATE TABLE IF NOT EXISTS qq_bindings ('
     ' qq TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL DEFAULT 0)',
     'CREATE TABLE IF NOT EXISTS qq_points ('
+    ' player TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL DEFAULT 0)',
+    'CREATE TABLE IF NOT EXISTS qq_cards ('
     ' player TEXT PRIMARY KEY, data TEXT NOT NULL, updated REAL NOT NULL DEFAULT 0)',
     'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)',
 )
@@ -81,6 +84,7 @@ _TABLES = {
     'qq_accounts': ('uin', 'nickname'),
     'qq_bindings': ('qq', 'data'),
     'qq_points': ('player', 'data'),
+    'qq_cards': ('player', 'data'),
     'meta': ('key', 'value'),
 }
 
