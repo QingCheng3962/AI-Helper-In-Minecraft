@@ -42,7 +42,7 @@ NPM_CMD = Path(r'C:\Program Files\nodejs\npm.cmd')
 NAPCAT_DIR = ROOT / 'NapCat'
 SNOWLUMA_DIR = Path(r'D:\SnowLuma-v1.14.22-win-x64')
 BLOG_PL_DIR = Path(r'E:\something\项目\个人博客\pl')
-MOD_VERSION = '0.4.4'
+MOD_VERSION = '0.4.5'
 CLIENT_GAME_VERSION = '1.21.1-26.2'
 MAGIC = b'AAFMINS1'
 FOOTER = 48
@@ -61,7 +61,7 @@ LIB_SKIP = {'site-packages', 'test', 'tests', 'idlelib', 'lib2to3', 'ensurepip',
 #: 根目录要带上的文件
 ROOT_FILES = [
     'main.py', 'bot_engine.js', 'qq_engine.js', 'bookwriter.js', 'quiz.js', 'autoeat.js',
-    'features.js', 'printer.js', 'chat_parse.js',
+    'features.js', 'printer.js', 'chat_parse.js', 'chat_i18n.js', 'chat_lang_zh.js',
     '3rdparty_auth.js', 'msa_auth.js', 'utils.js', 'logger.js', 'verify.js', 'app.js',
     'package.json', 'package-lock.json', 'requirements.txt', 'README.md', 'README_EN.md',
     'LICENSE', '.env.example', 'AGENTS.md',
@@ -122,7 +122,7 @@ def stage_app() -> None:
     if mod_dist.is_dir():
         (PAYLOAD / 'Mod').mkdir(parents=True, exist_ok=True)
         # 只收规范命名的客户端 jar：AI-Helper-In-Minecraft-<版本>-Client-<MC版本>.jar
-        mod_jars = sorted(mod_dist.glob('AI-Helper-In-Minecraft-*-Client-*.jar'))
+        mod_jars = sorted(mod_dist.glob('AI-Helper-In-Minecraft-%s-Client-*.jar' % MOD_VERSION))
         for jar in mod_jars:
             shutil.copy2(jar, PAYLOAD / 'Mod' / jar.name)
         mod_readme = ROOT / 'mc-song-mod' / 'README.md'

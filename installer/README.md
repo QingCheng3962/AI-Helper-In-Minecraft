@@ -20,7 +20,7 @@ python installer/build_installer.py --no-napcat    # 不带 NapCat
 python installer/build_installer.py --no-napcat --verify   # 构建 + 静默安装自检
 ```
 
-产物：`dist/installer/AI-Helper-In-Minecraft-0.4.4-Client-1.21.1-26.2.exe`（支持 Minecraft 1.21.1 ~ 26.2，体积大，已在 `.gitignore`，发布走 GitHub Releases）。
+产物：`dist/installer/AI-Helper-In-Minecraft-0.4.5-Client-1.21.1-26.2.exe`（支持 Minecraft 1.21.1 ~ 26.2，体积大，已在 `.gitignore`，发布走 GitHub Releases）。
 
 ## 便携 exe 做了什么
 
@@ -30,7 +30,7 @@ python installer/build_installer.py --no-napcat --verify   # 构建 + 静默安�
 4. 双击 exe：首次解压到 `%LOCALAPPDATA%\AI-Helper-In-Minecraft`（显示解压进度窗）→ 写 `portable.marker` → 启动 `AIHelper.exe`；之后每次双击秒开（不重复解压，除非 exe 被更新或加 `/FORCE`）。同时支持 `/D=目录` 指定解压位置、`/SELFTEST` 静默解压自检。
 
 ```text
-AI-Helper-In-Minecraft-0.4.4-Client-1.21.1-26.2.exe /SELFTEST /D=D:\Temp\AIHelper
+AI-Helper-In-Minecraft-0.4.5-Client-1.21.1-26.2.exe /SELFTEST /D=D:\Temp\AIHelper
 ```
 
 上面的命令只静默解压到指定目录（不启动 GUI），用于自检。

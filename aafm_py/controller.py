@@ -4601,7 +4601,8 @@ class Controller:
             self._post_ui({'kind': 'log', 'level': 'info',
                            'message': f'[成就奖励] {player} → {title}（{kind}，{money} 金币）'})
 
-    def _record_chat(self, kind: str, player: str, text: str, tag: str = '') -> None:
+    def _record_chat(self, kind: str, player: str, text: str, tag: str = '',
+                     force: bool = False) -> None:
         try:
             cfg = self.config.chatlog
             if not getattr(cfg, 'enabled', True):
@@ -4621,7 +4622,7 @@ class Controller:
             else:
                 keywords = [str(x).strip() for x in (getattr(cfg, 'playerKeywords', []) or []) if str(x).strip()]
                 keyword_only = bool(getattr(cfg, 'playerKeywordOnly', True))
-            if keyword_only and keywords:
+            if (not force) and keyword_only and keywords:
                 low = plain.lower()
                 if not any(k.lower() in low for k in keywords):
                     return
@@ -5859,7 +5860,8 @@ class Controller:
             raw = ev.get('raw') or ''
             if raw.strip():
                 self._post_ui({'kind': 'log', 'level': 'server', 'message': raw})
-                self._record_chat('server', '服务器', ev.get('formatted') or raw)
+                self._record_chat('server', '服务器', ev.get('formatted') or raw,
+                                  force=bool(ev.get('forceChatLog')))
                 if self.ai_player:
                     try:
                         self.ai_player.on_server_message(raw)

@@ -157,6 +157,10 @@ class V045FeaturesTest(unittest.TestCase):
         self.assertEqual(c._qq_points_get('Alice'), 60)
         self.assertTrue(c._maybe_card_or_tip_command('Alice', '打赏 88888 999'))
         self.assertEqual(c._qq_points_get('Alice'), 60)
+        # 游戏内 [Bot]打赏 完整触发路径（走 _maybe_bot_literal）
+        self.assertTrue(c._maybe_bot_literal('Alice', '[Bot]打赏 88888 10'))
+        self.assertEqual(c._qq_points_get('Alice'), 50)
+        self.assertEqual(c._qq_points_get('Bob'), 55)
 
     # ---------------- 1 成就奖励与防伪造 ----------------
     def test_advancement_reward_once_per_hour_and_dedup(self):

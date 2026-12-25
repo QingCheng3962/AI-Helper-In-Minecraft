@@ -54,6 +54,7 @@ try {
 
 const mineflayer = require('mineflayer');
 const Vec3 = require('vec3');
+const chatI18n = require('./chat_i18n.js');
 let pathfinderPlugin = null, PathfinderGoals = null, PathfinderMovements = null;
 try {
     const pf = require('mineflayer-pathfinder');
@@ -314,6 +315,9 @@ let spawnDone = false;
 let endEmitted = false;
 let unlockTimer = null;
 const chatQueue = [];
+// 玩家加入/离开记录（聊天记录页用）：spawn 初始同步的玩家列表忽略，之后的变化才记
+let playerPresenceKnown = new Set();
+let presenceReadyAt = 0;
 
 // Some mineflayer / minecraft-protocol combinations don't set `client.chat`
 // when the server's configuration handshake is unusual (proxies, reconnects).
@@ -554,7 +558,9 @@ function extractAdvancement(json) {
             const args = Array.isArray(node.with) ? node.with
                 : (Array.isArray(node.arguments) ? node.arguments : []);
             const player = _chatPlainText(args[0]).trim();
-            const title = _chatPlainText(args[1]).trim();
+            let title = '';
+            try { title = chatI18n.translateAdvancementTitle(args[1]); } catch (e) { title = ''; }
+            if (!title) title = _chatPlainText(args[1]).trim();
             if (/^[A-Za-z0-9_]{1,16}$/.test(player) && title) {
                 found = { player, title, kind: m[1] };
                 return;
@@ -611,7 +617,12 @@ bot.on('message', (jsonMsg, position) => {
     // Anything that is not a player chat (server announcements, command
     // output, join/leave/death messages, plugin text...) is surfaced so the
     // user can see it in the log instead of being silently dropped.
-    if (raw && raw.trim()) {
+    let sysZh = '';
+    try { sysZh = chatI18n.translateSpecialMessage(jsonObj); } catch (e) { sysZh = ''; }
+    if (sysZh) {
+        // 加入/离开/死亡/成就广播等系统消息：翻成中文并让聊天记录页强制收录
+        emitEvent({ event: 'serverMessage', raw: sysZh, formatted: sysZh, forceChatLog: true });
+    } else if (raw && raw.trim()) {
         emitEvent({ event: 'serverMessage', raw: raw, formatted: formatted });
     }
     // 只认真正带 chat.type.advancement.* translate 的系统广播，玩家手打文本不会命中
@@ -632,11 +643,41 @@ bot.once('spawn', () => {
     spawnDone = true;
     ensureClientChat();
     if (unlockTimer) { clearTimeout(unlockTimer); unlockTimer = null; }
+    try {
+        playerPresenceKnown = new Set(Object.keys(bot.players || {}));
+        presenceReadyAt = Date.now() + 3000;
+    } catch (e) { /* ignore */ }
     emitEvent({ event: 'spawn', username: bot.username, players: Object.keys(bot.players) });
     while (chatQueue.length) {
         const queued = chatQueue.shift();
         if (sendChat(queued)) emitEvent({ event: 'chatSent', text: queued });
     }
+});
+
+// 玩家加入/离开：服务器的系统广播一般也会被 message 翻译后记录，这里对没有广播
+// 加入/离开消息的服务器兜底；同文本 3 秒内由 Python 聊天记录去重。
+bot.on('playerJoined', (player) => {
+    try {
+        const name = player && player.username ? String(player.username) : '';
+        if (!name || !spawnDone || name === ((bot && bot.username) || '')) return;
+        if (Date.now() < presenceReadyAt) { playerPresenceKnown.add(name); return; }
+        if (playerPresenceKnown.has(name)) return;
+        playerPresenceKnown.add(name);
+        const text = name + '加入了游戏';
+        emitEvent({ event: 'serverMessage', raw: text, formatted: text, forceChatLog: true });
+    } catch (e) { /* ignore */ }
+});
+
+bot.on('playerLeft', (player) => {
+    try {
+        const name = player && player.username ? String(player.username) : '';
+        if (!name || !spawnDone || name === ((bot && bot.username) || '')) return;
+        const known = playerPresenceKnown.has(name);
+        playerPresenceKnown.delete(name);
+        if (!known || Date.now() < presenceReadyAt) return;
+        const text = name + '退出了游戏';
+        emitEvent({ event: 'serverMessage', raw: text, formatted: text, forceChatLog: true });
+    } catch (e) { /* ignore */ }
 });
 
 bot.on('kicked', (reason, loggedIn) => {

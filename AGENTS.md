@@ -4,7 +4,7 @@
 - **客户端（Thinker / CustomThinker.exe）和服务端插件必须共同更新、共同发版。**
   - 客户端可执行文件：`Thinker`（即 `CustomThinker.exe`）
   - 服务端：Paper 插件 `AIHelperPaper`
-  - 发版时两端使用同一个 `<Version>`：客户端 Mod / 服务端插件当前统一为 `v0.4.4`（自 2026-12-19 重写 AIHelperPaper 与客户端 Mod 起，项目 / 客户端 / 服务端同一版本）
+  - 发版时两端使用同一个 `<Version>`：客户端 Mod / 服务端插件当前统一为 `v0.4.5`（自 2026-12-19 重写 AIHelperPaper 与客户端 Mod 起，项目 / 客户端 / 服务端同一版本）
   - 不允许只改一端就发版；变更说明要同时写客户端与服务端影响
 - 产物命名：
   - 客户端 / Mod：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>`
@@ -82,7 +82,7 @@ powershell -ExecutionPolicy Bypass -File build_all.ps1
 - Python 改动至少过一遍 `python -m py_compile aafm_py/*.py`。
 - **只改 `aafm_py/` 的 bug 修复不需要重打 jar**；改了 `mc-song-mod/src/**` 或 `fabric.mod.json` 才需要。
 - jar 名格式：`AI-Helper-In-Minecraft-<Version>-Client-<GameVersion>.jar`；`fabric.mod.json` 的 `minecraft` 依赖必须是 `~${minecraft_version}`（按版本注入，别写死）。
-- **版本号用语义化（SemVer）**：项目当前 `v0.4.4`；Mod / 服务端插件当前 `0.4.4`（v0.4.4 重写了 AIHelperPaper 与客户端 Mod 并重打全部 jar，后续版本同步改 `mc-song-mod/gradle.properties` 与插件 `pom.xml` / `plugin.yml`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
+- **版本号用语义化（SemVer）**：项目当前 `v0.4.5`；Mod / 服务端插件当前 `0.4.5`（v0.4.4 重写了 AIHelperPaper 与客户端 Mod 并重打全部 jar，后续版本同步改 `mc-song-mod/gradle.properties` 与插件 `pom.xml` / `plugin.yml`）；项目版本在 `README*.md` / `installer/build_installer.py` / `installer/Setup.cs` / `package.json` 里改。**README 中英各一份留在根目录，更新日志只保留最近两次更新；更早的条目移进 `docs/更新日志.md`（中文）与 `docs/更新日志_EN.md`（英文），两边同步增删**。旧 tag（`v1.0`/`v2.0`/`v3.0`/`v3.1`/`v3.2.0`）和已发的 Release **保留不动**，别再按旧编号发版。
 - **文档位置**：除 `README.md` / `README_EN.md` 外的 `.md` 一律放 `docs/`；`AGENTS.md` 例外，必须留在根目录（Claude Code / Codex 只从根目录自动加载）。`docs/` 里的文档引用项目其它目录时用 `../` 前缀。
 
 ## 四、几个人肉踩过的坑（别重犯）

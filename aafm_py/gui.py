@@ -1382,6 +1382,63 @@ class AiPlayerGUI:
                   foreground='#888888').grid(row=18, column=1, columnspan=3, sticky='w', padx=4, pady=(4, 0))
         qb.columnconfigure(1, weight=1)
 
+        # ---------------- v0.4.5：成就奖励 / 打赏 / 补签翻倍卡 / 签到时段加成 ----------------
+        av = ttk.LabelFrame(
+            sc.inner,
+            text='成就奖励 / 打赏 / 补签卡·翻倍卡 / 签到时段加成', padding=8)
+        av.pack(fill='x', pady=(8, 0))
+        self.var_misc_ach_enabled = tk.BooleanVar(value=True)
+        self.var_misc_ach_task = tk.StringVar(value='500')
+        self.var_misc_ach_goal = tk.StringVar(value='1000')
+        self.var_misc_ach_challenge = tk.StringVar(value='1500')
+        self.var_misc_ach_cmd = tk.StringVar()
+        self.var_misc_ach_text = tk.StringVar()
+        self.var_misc_tip_enabled = tk.BooleanVar(value=True)
+        self.var_misc_tip_text = tk.StringVar()
+        self.var_misc_makeup_price = tk.StringVar(value='20')
+        self.var_misc_double_p1 = tk.StringVar(value='50')
+        self.var_misc_double_p3 = tk.StringVar(value='100')
+        self.var_misc_double_p5 = tk.StringVar(value='188')
+        self.var_misc_time_enabled = tk.BooleanVar(value=True)
+        self.var_misc_time_slots = tk.StringVar()
+
+        ttk.Checkbutton(av, text='开启成就达成奖励（真实进度事件触发；普通 / 目标 / 挑战进度发金币）',
+                        variable=self.var_misc_ach_enabled).grid(
+            row=0, column=0, columnspan=4, sticky='w', padx=4, pady=(0, 2))
+        ttk.Label(av, text='普通 / 目标 / 挑战奖励金币').grid(row=1, column=0, sticky='w', padx=4)
+        ach_row = ttk.Frame(av)
+        ach_row.grid(row=1, column=1, columnspan=3, sticky='w', padx=4)
+        for _v in (self.var_misc_ach_task, self.var_misc_ach_goal, self.var_misc_ach_challenge):
+            ttk.Entry(ach_row, textvariable=_v, width=7).pack(side='left', padx=(0, 4))
+        self._entry(av, 2, '成就发金币命令', self.var_misc_ach_cmd,
+                    hint='{player} 玩家、{value} 金币（开头不用写 /）')
+        self._entry(av, 3, '成就播报文案', self.var_misc_ach_text,
+                    hint='{player} 玩家、{achievement} 成就名、{money} 金币、{kind} task/goal/challenge')
+        ttk.Checkbutton(av, text='开启游戏内打赏（[Bot]打赏 <QQ号> <活跃积分>，插件 /打赏）',
+                        variable=self.var_misc_tip_enabled).grid(
+            row=4, column=0, columnspan=4, sticky='w', padx=4, pady=(6, 2))
+        self._entry(av, 5, '打赏公屏文案', self.var_misc_tip_text,
+                    hint='{from} 打赏者、{qq} 目标 QQ、{to} 目标游戏账号、{points} 积分')
+        ttk.Label(av, text='补签卡 / 翻倍卡价格（活跃积分）').grid(row=6, column=0, sticky='w', padx=4, pady=3)
+        price_row = ttk.Frame(av)
+        price_row.grid(row=6, column=1, columnspan=3, sticky='w', padx=4)
+        ttk.Label(price_row, text='补签卡').pack(side='left')
+        ttk.Entry(price_row, textvariable=self.var_misc_makeup_price, width=6).pack(side='left', padx=(2, 10))
+        ttk.Label(price_row, text='翻倍卡 1/3/5 次').pack(side='left')
+        for _v in (self.var_misc_double_p1, self.var_misc_double_p3, self.var_misc_double_p5):
+            ttk.Entry(price_row, textvariable=_v, width=6).pack(side='left', padx=2)
+        ttk.Label(price_row, text='积分').pack(side='left', padx=(2, 0))
+        ttk.Checkbutton(av, text='开启签到时段加成（24H，按签到时刻；与好感度档位加成叠乘）',
+                        variable=self.var_misc_time_enabled).grid(
+            row=7, column=0, columnspan=4, sticky='w', padx=4, pady=(6, 2))
+        self._entry(av, 8, '签到时段加成', self.var_misc_time_slots,
+                    hint='格式 HH:MM-HH:MM=百分比;... 默认 00:00-06:00=30;06:00-12:00=0;12:00-18:00=10;18:00-24:00=20')
+        ttk.Label(av, text='打赏扣打赏者游戏账号活跃积分、加到目标 QQ 绑定的游戏账号；补签卡 / 翻倍卡购买扣对应游戏账号积分；'
+                           '成就仅在真实完成进度时发奖（玩家手打无法触发）。',
+                  foreground='#888888', wraplength=780, justify='left').grid(
+            row=9, column=0, columnspan=4, sticky='w', padx=4, pady=(4, 0))
+        av.columnconfigure(1, weight=1)
+
         # ---------------- 游戏内 Help 链接 ----------------
         hl = ttk.LabelFrame(
             sc.inner, text='游戏内 Help（[Bot]Help / [提示词]帮助 → 私聊一条链接）', padding=8)
@@ -3430,6 +3487,20 @@ class AiPlayerGUI:
                 getattr(misc, 'qqCheckinBroadcastText', '') or '')
             self.var_misc_qqbind_exchange_broadcast.set(
                 getattr(misc, 'qqExchangeBroadcastText', '') or '')
+            self.var_misc_ach_enabled.set(bool(getattr(misc, 'achievementEnabled', True)))
+            self.var_misc_ach_task.set(str(getattr(misc, 'achievementTaskReward', 500)))
+            self.var_misc_ach_goal.set(str(getattr(misc, 'achievementGoalReward', 1000)))
+            self.var_misc_ach_challenge.set(str(getattr(misc, 'achievementChallengeReward', 1500)))
+            self.var_misc_ach_cmd.set(getattr(misc, 'achievementMoneyCmd', '') or '')
+            self.var_misc_ach_text.set(getattr(misc, 'achievementText', '') or '')
+            self.var_misc_tip_enabled.set(bool(getattr(misc, 'tipEnabled', True)))
+            self.var_misc_tip_text.set(getattr(misc, 'tipBroadcastText', '') or '')
+            self.var_misc_makeup_price.set(str(getattr(misc, 'makeupCardPrice', 20)))
+            self.var_misc_double_p1.set(str(getattr(misc, 'doubleCardPrice1', 50)))
+            self.var_misc_double_p3.set(str(getattr(misc, 'doubleCardPrice3', 100)))
+            self.var_misc_double_p5.set(str(getattr(misc, 'doubleCardPrice5', 188)))
+            self.var_misc_time_enabled.set(bool(getattr(misc, 'checkinTimeBonusEnabled', True)))
+            self.var_misc_time_slots.set(getattr(misc, 'checkinTimeSlots', '') or '')
             self.var_misc_help_link.set(getattr(misc, 'helpLink', '') or '')
             self.var_misc_help_link_text.set(getattr(misc, 'helpLinkText', '') or '')
             self.var_misc_checkin_aff_boost.set(
@@ -3844,6 +3915,20 @@ class AiPlayerGUI:
         misc.qqBindOffText = self.var_misc_qqbind_off_text.get().strip()
         misc.qqCheckinBroadcastText = self.var_misc_qqbind_checkin_broadcast.get().strip()
         misc.qqExchangeBroadcastText = self.var_misc_qqbind_exchange_broadcast.get().strip()
+        misc.achievementEnabled = bool(self.var_misc_ach_enabled.get())
+        misc.achievementTaskReward = self._parse_int(self.var_misc_ach_task.get(), 500)
+        misc.achievementGoalReward = self._parse_int(self.var_misc_ach_goal.get(), 1000)
+        misc.achievementChallengeReward = self._parse_int(self.var_misc_ach_challenge.get(), 1500)
+        misc.achievementMoneyCmd = self.var_misc_ach_cmd.get().strip()
+        misc.achievementText = self.var_misc_ach_text.get().strip()
+        misc.tipEnabled = bool(self.var_misc_tip_enabled.get())
+        misc.tipBroadcastText = self.var_misc_tip_text.get().strip()
+        misc.makeupCardPrice = self._parse_int(self.var_misc_makeup_price.get(), 20)
+        misc.doubleCardPrice1 = self._parse_int(self.var_misc_double_p1.get(), 50)
+        misc.doubleCardPrice3 = self._parse_int(self.var_misc_double_p3.get(), 100)
+        misc.doubleCardPrice5 = self._parse_int(self.var_misc_double_p5.get(), 188)
+        misc.checkinTimeBonusEnabled = bool(self.var_misc_time_enabled.get())
+        misc.checkinTimeSlots = self.var_misc_time_slots.get().strip()
         misc.helpLink = self.var_misc_help_link.get().strip()
         misc.helpLinkText = self.var_misc_help_link_text.get().strip()
         misc.biliCookie = self.var_misc_bili_cookie.get().strip()
