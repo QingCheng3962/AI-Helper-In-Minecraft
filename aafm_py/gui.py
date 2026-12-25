@@ -1331,7 +1331,7 @@ class AiPlayerGUI:
         self.var_misc_qqbind_points_max = tk.StringVar(value='20')
         ttk.Entry(qb, textvariable=self.var_misc_qqbind_points_max, width=6).grid(
             row=3, column=3, sticky='w', padx=4)
-        ttk.Label(qb, text='QQ 群签到每天首次成功时随机给（两个填一样 = 固定值）',
+        ttk.Label(qb, text='签到积分基础范围（群内/游戏内签到都发，实际按好感度档位加成；两个填一样 = 固定值）',
                   foreground='#888888').grid(row=4, column=1, columnspan=3, sticky='w', padx=4)
 
         ttk.Label(qb, text='兑换比例').grid(row=5, column=0, sticky='w', padx=4, pady=3)

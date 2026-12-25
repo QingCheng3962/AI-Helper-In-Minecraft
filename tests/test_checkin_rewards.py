@@ -5,7 +5,7 @@ import unittest
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from aafm_py.bot_engine import BotEngine, SendResult
 from aafm_py.dailydb import DailyDB, today_str
@@ -32,7 +32,8 @@ class RewardCases(unittest.TestCase):
             c.config.misc.checkinMoneyCmd = 'changed {value}'
             c._do_checkin('Alice')
             c._do_checkin('Alice')
-            rand.assert_called_once()
+            # 签到积分也会取一次随机数；金币奖励的随机只应发生一次
+            self.assertEqual(rand.call_args_list.count(call(20, 20)), 1)
         self.assertEqual([x.args[0] for x in engine.say_result.call_args_list],
                          ['/eco give Alice 23', '/eco give Alice 23'])
         self.assertEqual(self.db.stats('Alice')['total'], 1)

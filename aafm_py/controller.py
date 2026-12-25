@@ -2157,8 +2157,10 @@ class Controller:
                 f'{t}兑换 <积分数量>（兑换成游戏币）',
                 f'{t}购买补签卡（{getattr(cfg, "makeupCardPrice", 20)} 积分/张）',
                 f'{t}补签（补昨天漏签；恢复连签、累计 +1，不发金币）',
-                f'{t}购买翻倍卡 <1|3|5>（{getattr(cfg, "doubleCardPrice1", 50)}/'
-                f'{getattr(cfg, "doubleCardPrice3", 100)}/{getattr(cfg, "doubleCardPrice5", 188)} 积分）',
+                f'{t}购买翻倍卡 <次数：1|3|5>（生效 1/3/5 次，'
+                f'{getattr(cfg, "doubleCardPrice1", 50)}/'
+                f'{getattr(cfg, "doubleCardPrice3", 100)}/'
+                f'{getattr(cfg, "doubleCardPrice5", 188)} 积分）',
             ]
         return '\n'.join(lines)
 
@@ -2382,15 +2384,16 @@ class Controller:
 
     def _buy_double_card(self, player: str, qty_text: Any, trigger: str = '/') -> str:
         cfg = self._misc()
-        qty_raw = str(qty_text or '').strip()
+        qty_raw = re.sub(r'\s*次\s*$', '', str(qty_text or '').strip())
         prices = {
             '1': max(0, int(getattr(cfg, 'doubleCardPrice1', 50) or 0)),
             '3': max(0, int(getattr(cfg, 'doubleCardPrice3', 100) or 0)),
             '5': max(0, int(getattr(cfg, 'doubleCardPrice5', 188) or 0)),
         }
         if qty_raw not in prices:
-            return (f'【翻倍卡】用法：{trigger}购买翻倍卡 1|3|5'
-                    f'（生效 1 次 {prices["1"]} 积分 / 3 次 {prices["3"]} 积分 / 5 次 {prices["5"]} 积分）。')
+            return (f'【翻倍卡】用法：{trigger}购买翻倍卡 <次数：1|3|5>（1 次生效 {prices["1"]} 积分 / '
+                    f'3 次生效 {prices["3"]} 积分 / 5 次生效 {prices["5"]} 积分）。'
+                    f'例：{trigger}购买翻倍卡 1次')
         qty = int(qty_raw)
         price = prices[qty_raw]
         bal = self._qq_points_get(player)
@@ -2480,7 +2483,7 @@ class Controller:
 
     def _maybe_card_or_tip_command(self, player: str, body: str,
                                    private: bool = False) -> bool:
-        """[Bot]购买补签卡 / [Bot]补签 / [Bot]购买翻倍卡 1|3|5 / [Bot]打赏 QQ 积分。"""
+        """[Bot]购买补签卡 / [Bot]补签 / [Bot]购买翻倍卡 <次数：1|3|5> / [Bot]打赏 QQ 积分。"""
         raw = re.sub(r'[&§][0-9a-fk-orA-FK-OR]', '', str(body or ''), flags=re.I).strip()
         if not raw:
             return False
@@ -2576,7 +2579,7 @@ class Controller:
             self._qq_checkin_command(group_id, ev)
             return True
         if low in ('购买补签卡', '买补签卡', '购买翻倍卡', '买翻倍卡', '补签', '补签签到') \
-                or low.startswith(('购买翻倍卡 ', '买翻倍卡 ')):
+                or low.startswith(('购买翻倍卡', '买翻倍卡')):
             self._qq_card_command(group_id, ev, rest, low)
             return True
         if low in ('积分', '查询积分', '我的积分', '活跃积分', '积分查询', 'points'):
@@ -2761,24 +2764,9 @@ class Controller:
         info = self._do_checkin(gid, reply=lines.append, defer=not online,
                                 qq_id=qq_id, qq_nick=sender)
         info = info if isinstance(info, dict) else {}
-        pts = 0
-        balance = self._qq_points_get(gid)
-        if info.get('ok'):
-            lo = int(cfg.qqCheckinPointsMin or 0)
-            hi = int(cfg.qqCheckinPointsMax or 0)
-            pts = random.randint(min(lo, hi), max(lo, hi))
-            if pts > 0:
-                new_total = self._qq_points_add(gid, pts)
-                if new_total is None:
-                    lines.append(f'（{gid} 本次活跃积分 +{pts} 记录失败，请联系管理员）')
-                else:
-                    balance = new_total
-                    lines.append(self._qq_fmt(
-                        cfg.qqCheckinPointsText,
-                        **self._qq_bind_vars(cfg, player=gid, points=pts,
-                                             balance=new_total,
-                                             streak=info.get('streak', 0),
-                                             total=info.get('total', 0))))
+        # 积分已由 _do_checkin 统一发放（群内/游戏内签到同一套逻辑），这里只取结果用于文案与公屏播报
+        pts = int(info.get('points') or 0)
+        balance = int(info.get('points_balance') or self._qq_points_get(gid))
         text = '\n'.join(str(x) for x in lines if str(x or '').strip()).strip()
         if not text:
             text = f'【签到】{gid} 本次签到没有返回结果，请稍后再试。'
@@ -3927,6 +3915,39 @@ class Controller:
         if info.get('reason') == 'invalid_reward':
             say(f'【簽到】{player} 獎勵命令設定無效，本次未簽到、未發獎，請管理者修正後重試。')
             return info
+        points_awarded = False
+
+        def award_points() -> None:
+            nonlocal points_awarded
+            if points_awarded or not info.get('ok'):
+                return
+            points_awarded = True
+            # 签到活跃积分：群内、游戏内签到都发（仅本次新签到成功时），按好感度档位加成放大
+            lo, hi = int(cfg.qqCheckinPointsMin or 0), int(cfg.qqCheckinPointsMax or 0)
+            pts = random.randint(min(lo, hi), max(lo, hi))
+            boost_pct = int(meta.get('affinityBoost') or 0)
+            if pts > 0 and boost_pct > 0:
+                pts = int(round(pts * (100 + boost_pct) / 100.0))
+            info['points'] = 0
+            info['points_balance'] = self._qq_points_get(player)
+            if pts > 0:
+                new_total = self._qq_points_add(player, pts)
+                if new_total is None:
+                    info['points_error'] = True
+                    say(f'【签到积分】{player} 本次签到积分 +{pts} 记录失败，请联系管理员。')
+                else:
+                    info['points'] = pts
+                    info['points_balance'] = new_total
+                    say(self._qq_fmt(
+                        cfg.qqCheckinPointsText,
+                        **self._qq_bind_vars(cfg, player=player, points=pts,
+                                             balance=new_total,
+                                             streak=info.get('streak', 0),
+                                             total=info.get('total', 0))))
+                    self._post_ui({'kind': 'log', 'level': 'info',
+                                   'message': f'[签到积分] {player} +{pts} 积分'
+                                              f'（好感度档位加成 {boost_pct}%），当前 {new_total}'})
+
         attempted = False
         try:
             to_send = [r for r in self.daily.rewards(player, info['day'])
@@ -3945,6 +3966,7 @@ class Controller:
         submitted = sum(r['state'] == 'submitted' for r in rewards)
         status = '獎勵命令已提交，實際到帳尚未確認。' if rewards else '本次未設定獎勵。'
         if pending or unknown:
+            award_points()
             say(f'【簽到】{player} 簽到已記錄；待補送 {pending} 項、已提交 {submitted} 項、'
                            f'結果未確認 {unknown} 項。再次簽到只補送確定未送出的項目；未知結果請管理者核對。')
             return info
@@ -3989,6 +4011,7 @@ class Controller:
         if notes:
             text += '（' + '，'.join(notes) + '）'
         say(text)
+        award_points()
         if cfg.fortuneEnabled:
             fortune = self._fortune_text(player)
             if fortune:

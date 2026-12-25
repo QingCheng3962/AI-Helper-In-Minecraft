@@ -1152,7 +1152,8 @@ class MiscConfig:
     qqBindUnbindCooldownMinutes: int = 10
     # 绑定满多久才可换绑（分钟；每 X 分钟可换一次）
     qqBindChangeCooldownMinutes: int = 120
-    # QQ 群内签到赠送的活跃积分范围（最小~最大随机；两个填一样就是固定值）
+    # 签到赠送的活跃积分基础范围（最小~最大随机；两个填一样就是固定值）
+    # QQ 群内签到与游戏内签到都发，并按好感度档位加成放大（最高档 = checkinAffinityBoostPercent%）
     qqCheckinPointsMin: int = 10
     qqCheckinPointsMax: int = 20
     # 多少积分兑换 1 游戏币（默认 1 积分 = 1 游戏币）
@@ -1170,7 +1171,7 @@ class MiscConfig:
     qqChangeSuccessText: str = '换绑成功：{old} → {player}。下次换绑需再等 {change_minutes} 分钟。'
     qqNotBoundText: str = ('你还没有绑定游戏账号。请先发送 {trigger}绑定游戏账号 <游戏ID>，'
                            '绑定后即可使用群签到和积分。')
-    qqCheckinPointsText: str = ('【活跃积分】{player} 本次群签到获得 {points} 积分'
+    qqCheckinPointsText: str = ('【活跃积分】{player} 本次签到获得 {points} 积分'
                                 '（连签 {streak} 天 / 累计 {total} 次），当前共 {balance} 积分。')
     qqPointsText: str = ('【活跃积分】{player}：{points} 积分'
                          '（{rate} 积分 = 1 游戏币，可兑换 {value} 游戏币）')

@@ -185,6 +185,41 @@ class V045FeaturesTest(unittest.TestCase):
         self.assertEqual(cards, {'makeup': 1, 'double': 3})
         self.assertEqual(c._qq_points_get('Alice'), 80)
 
+    # ---------------- 签到积分：游戏内/群内都发 + 好感度决定多少 ----------------
+    def test_checkin_points_inside_game_and_affinity_scaled(self):
+        from unittest.mock import patch
+        c = self.make_controller()
+        c.config.misc.qqCheckinPointsMin = c.config.misc.qqCheckinPointsMax = 10
+        c._do_checkin('Alice')
+        self.assertEqual(c._qq_points_get('Alice'), 10)
+        # 当天已签过不再发积分
+        c._do_checkin('Alice')
+        self.assertEqual(c._qq_points_get('Alice'), 10)
+        # 好感度档位加成作为积分多少的决定性因素：最高档 +100% → 积分翻倍
+        c.affinity = SimpleNamespace(score=lambda p: 1000)
+        c.config.affinity.maxScore = 1000
+        with patch('aafm_py.controller.tier_boost_percent', return_value=(10, 10, 100)):
+            c._do_checkin('Bob')
+        self.assertEqual(c._qq_points_get('Bob'), 20)
+
+    def test_double_card_accepts_ci_and_usage_text(self):
+        c = self.make_controller()
+        c._qq_points_set('Alice', 1000)
+        msg = c._buy_double_card('Alice', '3次', '/')
+        self.assertIn('3 次', msg)
+        self.assertEqual(c._qq_points_get('Alice'), 900)
+        self.assertEqual(c._qq_cards_get('Alice')['double'], 3)
+        usage = c._buy_double_card('Alice', '9', '/')
+        self.assertIn('次数：1|3|5', usage)
+        self.assertIn('1次', usage)
+        # 游戏内 [Bot] 买卡/补签也扣积分并生效
+        self.assertTrue(c._maybe_bot_literal('Alice', '[Bot]购买翻倍卡 1次'))
+        self.assertEqual(c._qq_points_get('Alice'), 850)
+        self.assertEqual(c._qq_cards_get('Alice')['double'], 4)
+        self.assertTrue(c._maybe_bot_literal('Alice', '[Bot]购买补签卡'))
+        self.assertEqual(c._qq_points_get('Alice'), 830)
+        self.assertEqual(c._qq_cards_get('Alice')['makeup'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()
