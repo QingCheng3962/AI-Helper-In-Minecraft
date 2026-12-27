@@ -13,6 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
 def main() -> None:
+    from aafm_py import single_instance
+    if not single_instance.acquire():
+        single_instance.notify_duplicate(
+            'AI Helper 已经在运行，本次启动已取消。\n'
+            '同一账号重复运行会导致无法进入服务器（界面一直停留在「正在连接...」）以及 QQ 重复回复。\n'
+            '如果界面是最小化或运行在后台，请先关闭已运行的实例再重新打开。')
+        return
     legacy = '--legacy' in sys.argv[1:]
     if legacy:
         from aafm_py.gui import main as legacy_main
