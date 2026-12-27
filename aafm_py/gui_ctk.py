@@ -126,6 +126,7 @@ class CtkApp:
         self._scanning = False
         self._last_song_text = ''
         self._last_scan_mc: List[Dict[str, Any]] = []
+        self._pending_items: List[Dict[str, Any]] = []
 
         self._build_topbar()
         self._build_tabs()
@@ -150,6 +151,23 @@ class CtkApp:
                       command=self._on_connect).pack(side='right', padx=6, pady=10)
         ctk.CTkButton(bar, text='保存设置', width=100,
                       command=self._on_save).pack(side='right', padx=6, pady=10)
+
+        # 未发放签到奖励提示条（非模态，不阻塞任何界面操作；默认隐藏）
+        self.pending_banner = ctk.CTkFrame(self.root, corner_radius=0, fg_color='#3a301f')
+        self.pending_banner_label = ctk.CTkLabel(
+            self.pending_banner, text='', anchor='w', justify='left', wraplength=600,
+            text_color='#ffd58a', font=ctk.CTkFont(size=12))
+        self.pending_banner_label.pack(side='left', fill='x', expand=True, padx=(14, 8), pady=8)
+        self.pending_confirm_btn = ctk.CTkButton(
+            self.pending_banner, text='确定', width=68, height=28,
+            fg_color='#2e7d32', hover_color='#1b5e20',
+            command=self._confirm_pending_checkin)
+        self.pending_confirm_btn.pack(side='right', padx=(6, 14), pady=8)
+        self.pending_cancel_btn = ctk.CTkButton(
+            self.pending_banner, text='取消', width=68, height=28,
+            fg_color='#5c6bc0', hover_color='#3f51b5',
+            command=self._cancel_pending_checkin)
+        self.pending_cancel_btn.pack(side='right', padx=6, pady=8)
 
     # ------------------------------------------------------------------
     def _build_tabs(self) -> None:
@@ -1672,6 +1690,11 @@ class CtkApp:
         self.var_mc2qq_cooldown = ctk.StringVar(value='3')
         self.var_mc2qq_ok = ctk.StringVar(value='&a@{player}转述成功')
         self.var_mc2qq_fail = ctk.StringVar(value='&c@{player}转述失败')
+        self.var_sleep_enabled = ctk.BooleanVar(value=True)
+        self.var_sleep_keywords = ctk.StringVar(value='睡觉,睡了,晚安,好困,困了,哈欠')
+        self.var_sleep_image = ctk.StringVar(value='assets/3f9019f0fe8a67df5340c86b70780046.jpg')
+        self.var_sleep_cooldown = ctk.StringVar(value='30')
+        self.var_sleep_ocr = ctk.BooleanVar(value=True)
 
         net = self._section(tab, 'OneBot 11 网关（SnowLuma / NapCat）')
         self._check(net, '启用 QQ 转述（连接 OneBot 网关）', self.var_qq_enabled)
@@ -1718,6 +1741,13 @@ class CtkApp:
         self._field(relay, 'MC → QQ 冷却 (秒)', self.var_mc2qq_cooldown, 90)
         self._field(relay, 'MC → QQ 成功文案', self.var_mc2qq_ok, 300)
         self._field(relay, 'MC → QQ 失败文案', self.var_mc2qq_fail, 300)
+
+        fun = self._section(tab, 'QQ 群彩蛋：睡觉检测（有人发「睡觉」就喊起床）')
+        self._check(fun, '启用：检测到「睡觉」文字 / 睡觉表情包时自动回一张图', self.var_sleep_enabled)
+        self._field(fun, '触发词（逗号分隔）', self.var_sleep_keywords, 360)
+        self._field(fun, '回复图片路径', self.var_sleep_image, 360)
+        self._field(fun, '冷却 (秒)', self.var_sleep_cooldown, 90)
+        self._check(fun, '识别表情包图片里的文字（Windows OCR）', self.var_sleep_ocr)
 
         media = self._section(tab, 'QQ 图片 / 媒体与网站接口')
         self._check(media, '图片/视频保存到本地并通过链接转发', self.var_qq_image_link)
@@ -1813,6 +1843,13 @@ class CtkApp:
         self.var_mc2qq_cooldown.set(str(cfg.mcCooldownSeconds if cfg.mcCooldownSeconds is not None else 3))
         self.var_mc2qq_ok.set(cfg.mcSuccessMsg or '&a@{player}转述成功')
         self.var_mc2qq_fail.set(cfg.mcFailureMsg or '&c@{player}转述失败')
+        self.var_sleep_enabled.set(bool(getattr(cfg, 'sleepMemeEnabled', True)))
+        self.var_sleep_keywords.set(getattr(cfg, 'sleepMemeKeywords', '')
+                                    or '睡觉,睡了,晚安,好困,困了,哈欠')
+        self.var_sleep_image.set(getattr(cfg, 'sleepMemeReplyImage', '')
+                                 or 'assets/3f9019f0fe8a67df5340c86b70780046.jpg')
+        self.var_sleep_cooldown.set(str(getattr(cfg, 'sleepMemeCooldownSeconds', 30)))
+        self.var_sleep_ocr.set(bool(getattr(cfg, 'sleepMemeOcr', True)))
 
     def _on_qq_launch(self) -> None:
         if not self._gather_config():
@@ -2439,6 +2476,11 @@ class CtkApp:
         qq.mediaMaxTotalMB = self._as_int(self.var_qq_media_total, 2048)
         qq.autoReconnect = bool(self.var_qq_autoreconnect.get())
         qq.healthCheckSeconds = self._as_int(self.var_qq_health, 30)
+        qq.sleepMemeEnabled = bool(self.var_sleep_enabled.get())
+        qq.sleepMemeKeywords = (self.var_sleep_keywords.get() or '').strip()
+        qq.sleepMemeReplyImage = (self.var_sleep_image.get() or '').strip()
+        qq.sleepMemeCooldownSeconds = self._as_int(self.var_sleep_cooldown, 30)
+        qq.sleepMemeOcr = bool(self.var_sleep_ocr.get())
         # --- 重连 ---
         rc = cfg.reconnect
         rc.enabled = bool(self.var_rc_enabled.get())
@@ -2851,35 +2893,86 @@ class CtkApp:
         elif kind == 'pendingCheckin':
             self._show_pending_checkin(ev.get('items') or [])
 
+    @staticmethod
+    def _pending_banner_lines(items) -> List[str]:
+        lines: List[str] = []
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            qq = str(it.get('qq') or '').strip() or '未绑定QQ'
+            player = str(it.get('player') or '?')
+            summary = str(it.get('summary') or '').strip()
+            row = f'QQ {qq} → {player}'
+            if summary:
+                row += f'（{summary}）'
+            lines.append(row)
+        return lines
+
     def _show_pending_checkin(self, items):
-        """机器人进入服务器后：弹出未发放签到成员列表，确定发放 / 取消标记已发放。"""
+        """机器人进入服务器后：在窗口顶部显示未发放奖励提示条，不弹模态框。
+
+        只有点「确定」才会在当前服务器发送；不在服务器时点确定不会误发，
+        奖励继续保持「未发放」。点「取消」则标记为已发放（不发送）。
+        """
         items = [it for it in (items or []) if isinstance(it, dict)]
         if not items:
             return
-        if getattr(self, '_pending_checkin_dialog', False):
-            return
-        self._pending_checkin_dialog = True
-        try:
-            lines = ['以下成员有未发放的签到奖励：', '']
-            for it in items:
-                qq = str(it.get('qq') or '').strip() or '未绑定QQ'
-                player = str(it.get('player') or '?')
-                summary = str(it.get('summary') or '').strip()
-                row = f'QQ {qq}  →  游戏账号 {player}'
-                if summary:
-                    row += f'  （{summary}）'
-                lines.append(row)
-            lines += ['', '点击「确定」立即发放这些奖励；点击「取消」不再发放，并直接标记为已发放。']
-            ok = messagebox.askokcancel('未发放的签到奖励', '\n'.join(lines))
+        self._pending_items = items
+        self._render_pending_banner(
+            '以下成员有未发放的签到奖励：\n' + '\n'.join(self._pending_banner_lines(items)) +
+            '\n点「确定」在机器人当前所在服务器发送；点「取消」不再发放并标记已发放。')
+
+    def _render_pending_banner(self, text: str) -> None:
+        self.pending_banner_label.configure(text=text)
+        if not self.pending_banner.winfo_ismapped():
             try:
-                res = self.controller.resolve_pending_checkin(bool(ok), items)
-            except Exception as exc:  # noqa: BLE001
-                messagebox.showerror('未发放的签到奖励', f'处理失败：{exc}')
-                return
-            if isinstance(res, dict) and not res.get('ok'):
-                messagebox.showwarning('未发放的签到奖励', str(res.get('message') or '处理失败'))
-        finally:
-            self._pending_checkin_dialog = False
+                self.pending_banner.pack(fill='x', side='top', padx=12, pady=(8, 0),
+                                         before=self.tabs)
+            except Exception:  # noqa: BLE001
+                self.pending_banner.pack(fill='x', side='top', padx=12, pady=(8, 0))
+
+    def _refresh_pending_banner(self, prefix: str = '') -> None:
+        try:
+            items = self.controller.pending_checkin_groups()
+        except Exception:  # noqa: BLE001
+            items = []
+        if not items:
+            self._pending_items = []
+            self.pending_banner.pack_forget()
+            return
+        self._pending_items = items
+        text = '以下成员有未发放的签到奖励：\n' + '\n'.join(self._pending_banner_lines(items))
+        if prefix:
+            text += '\n' + prefix
+        text += '\n点「确定」在机器人当前所在服务器发送；点「取消」不再发放并标记已发放。'
+        self._render_pending_banner(text)
+
+    def _confirm_pending_checkin(self):
+        if not self._pending_items:
+            return
+        try:
+            res = self.controller.resolve_pending_checkin(True, self._pending_items)
+        except Exception as exc:  # noqa: BLE001
+            self._render_pending_banner(f'发放失败：{exc}')
+            return
+        if isinstance(res, dict) and not res.get('ok'):
+            self._render_pending_banner(str(res.get('message') or '发放失败'))
+            return
+        msg = str(res.get('message') or '已发送') if isinstance(res, dict) else '已发送'
+        self._refresh_pending_banner('发送结果：' + msg)
+
+    def _cancel_pending_checkin(self):
+        if not self._pending_items:
+            return
+        try:
+            res = self.controller.resolve_pending_checkin(False, self._pending_items)
+        except Exception as exc:  # noqa: BLE001
+            self._render_pending_banner(f'操作失败：{exc}')
+            return
+        if isinstance(res, dict) and not res.get('ok'):
+            self._render_pending_banner(str(res.get('message') or '操作失败'))
+            return
+        self._refresh_pending_banner()
 
     def _refresh_song(self) -> None:
         try:

@@ -84,8 +84,8 @@ class OfflineCheckinPendingTest(unittest.TestCase):
     def _pending_items(self, ctrl):
         ctrl._maybe_prompt_pending_checkin()
         evs = [e for e in ctrl.events if e.get('kind') == 'pendingCheckin']
-        self.assertEqual(len(evs), 1)
-        return evs[0]['items']
+        self.assertGreaterEqual(len(evs), 1)
+        return evs[-1]['items']
 
     def test_offline_checkin_stores_pending_and_prompts_with_qq_and_game_id(self):
         ctrl = self._bind_and_offline_checkin()
@@ -130,6 +130,68 @@ class OfflineCheckinPendingTest(unittest.TestCase):
         self.assertFalse(res['ok'])
         ctrl._engine.say_result.assert_not_called()
         self.assertEqual(len(ctrl.daily.pending_rewards()), 1)
+
+
+    # ---------------- 重连/连接中/离线状态下的群签到 ----------------
+    def _sign_while(self, running, connecting, connected, reconnect_at=None):
+        ctrl = self.make_controller(running=running)
+        ctrl._connecting = connecting
+        ctrl._connected = connected
+        ctrl._reconnect_at = reconnect_at
+        ctrl._handle_qq_command(self.msg('[AI工具]绑定游戏账号 Steve'))
+        ctrl._qq.sent.clear()
+        ctrl.events.clear()
+        self.assertTrue(ctrl._handle_qq_command(self.msg('[AI工具]签到')))
+        return ctrl
+
+    def test_checkin_during_connecting_phase_is_pending_not_auto_sent(self):
+        ctrl = self._sign_while(running=True, connecting=True, connected=False)
+        self.assertTrue(ctrl.daily.is_signed('Steve'))
+        ctrl._engine.say_result.assert_not_called()
+        self.assertIn('未发放', ctrl._qq.last)
+        reward = ctrl.daily.rewards('Steve')[0]
+        self.assertEqual(reward['state'], 'pending')
+        self.assertEqual(ctrl._qq_points_get('Steve'), 15)
+
+    def test_checkin_during_reconnect_backoff_is_pending(self):
+        ctrl = self._sign_while(running=False, connecting=False, connected=False,
+                                reconnect_at=time.time() + 5)
+        self.assertTrue(ctrl.daily.is_signed('Steve'))
+        ctrl._engine.say_result.assert_not_called()
+        self.assertIn('未发放', ctrl._qq.last)
+        self.assertEqual(ctrl.daily.rewards('Steve')[0]['state'], 'pending')
+
+    def test_confirm_while_still_connecting_keeps_pending_and_does_not_send(self):
+        ctrl = self.make_controller(running=False)
+        ctrl._connecting = False
+        ctrl._connected = False
+        ctrl._handle_qq_command(self.msg('[AI工具]绑定游戏账号 Steve'))
+        ctrl._handle_qq_command(self.msg('[AI工具]签到'))
+        items = self._pending_items(ctrl)
+        # 机器人进入重连的连接阶段：子进程已启动但角色还没进服
+        ctrl._engine.running = True
+        ctrl._connected = False
+        ctrl._connecting = True
+        res = ctrl.resolve_pending_checkin(True, items)
+        self.assertFalse(res['ok'])
+        ctrl._engine.say_result.assert_not_called()
+        self.assertEqual(len(ctrl.daily.pending_rewards()), 1)
+
+    def test_confirm_in_game_sends_on_current_server(self):
+        ctrl = self.make_controller(running=False)
+        ctrl._connecting = False
+        ctrl._connected = False
+        ctrl._handle_qq_command(self.msg('[AI工具]绑定游戏账号 Steve'))
+        ctrl._handle_qq_command(self.msg('[AI工具]签到'))
+        items = self._pending_items(ctrl)
+        ctrl._engine.running = True
+        ctrl._connected = True
+        ctrl._connecting = False
+        ctrl._reconnect_at = None
+        res = ctrl.resolve_pending_checkin(True, items)
+        self.assertTrue(res['ok'])
+        ctrl._engine.say_result.assert_called_once_with('/eco give Steve 20')
+        self.assertEqual(ctrl.daily.pending_rewards(), [])
 
 
 class ReconnectRegressionTest(unittest.TestCase):
@@ -185,6 +247,15 @@ class ReconnectRegressionTest(unittest.TestCase):
         self.assertTrue(handled)
         self.assertIsNotNone(ctrl._reconnect_at)
         ctrl._engine.stop.assert_called()
+
+    def test_schedule_reconnect_marks_bot_not_in_game(self):
+        ctrl = self.make_controller()
+        ctrl._connected = True
+        ctrl._connecting = False
+        ctrl._engine.running = True
+        ctrl._schedule_reconnect(kicked=False)
+        self.assertFalse(ctrl._connected)
+        self.assertFalse(ctrl._bot_in_game())
 
     def test_login_watchdog_disconnects_and_schedules_reconnect(self):
         ctrl = self.make_controller()

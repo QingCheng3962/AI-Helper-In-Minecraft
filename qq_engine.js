@@ -246,6 +246,32 @@ function segmentText(seg) {
     }
 }
 
+// Sticker / face metadata (for keyword/OCR matching on the Python side).
+function collectStickers(message) {
+    const out = [];
+    if (!Array.isArray(message)) return out;
+    for (const seg of message) {
+        if (!seg || typeof seg !== 'object') continue;
+        const type = String(seg.type || '');
+        if (!['image', 'flash', 'mface', 'face'].includes(type)) continue;
+        const d = seg.data || {};
+        const item = { type };
+        for (const [src, dst] of [['summary', 'summary'], ['file', 'file'],
+                                  ['text', 'text'], ['id', 'id'],
+                                  ['emoji_id', 'emojiId']]) {
+            if (d[src] != null && d[src] !== '') item[dst] = String(d[src]);
+        }
+        if (d.sub_type != null) item.subType = d.sub_type;
+        if (d.subType != null) item.subType = d.subType;
+        if (d.raw && typeof d.raw === 'object') {
+            if (d.raw.faceText != null) item.faceText = String(d.raw.faceText);
+            if (d.raw.text != null) item.text = String(d.raw.text);
+        }
+        out.push(item);
+    }
+    return out;
+}
+
 function extractText(message) {
     if (message == null) return '';
     if (typeof message === 'string') return message.trim();
@@ -424,7 +450,7 @@ async function handleObj(obj) {
     let videos = [];
     if (Array.isArray(message) && (config.imageAsLink || config.collectImages)) {
         try {
-            images = await collectMedia(message, ['image', 'flash']);
+            images = await collectMedia(message, ['image', 'flash', 'mface']);
         } catch (e) {
             images = [];
         }
@@ -450,6 +476,7 @@ async function handleObj(obj) {
         content,
         images,
         videos,
+        stickers: collectStickers(message),
         raw: sanitizeText(obj.raw_message || '')
     });
 }

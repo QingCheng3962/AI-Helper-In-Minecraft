@@ -17,7 +17,7 @@ from pathlib import Path
 import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 from .config import (AiPlayerConfig, AppConfig, AUTH_PROFILE_FILE,
                      DEFAULT_BASE_URLS, DEFAULT_LITTLESKIN_REDIRECT_PORT,
@@ -95,6 +95,7 @@ class AiPlayerGUI:
         self._bg_photo = None
         self._bg_resize_job = None
         self._palette = None
+        self._pending_items: List[Dict[str, Any]] = []
         self._build_background()
         self._build_toolbar()
         self._build_notebook()
@@ -308,6 +309,18 @@ class AiPlayerGUI:
                    command=lambda: self._open_link(links.SUPPORT_URL, '支持与工单')).pack(
             side='right', padx=4)
         ttk.Button(bar, text='端口扫描', command=self._on_port_scan).pack(side='right', padx=4)
+
+        # 未发放签到奖励提示条（非模态，不阻塞任何界面操作；默认隐藏）
+        self.pending_banner = ttk.Frame(self.root, padding=(10, 6), relief='solid', borderwidth=1)
+        self.pending_banner_label = ttk.Label(self.pending_banner, text='', justify='left',
+                                              wraplength=560)
+        self.pending_banner_label.pack(side='left', fill='x', expand=True, padx=(0, 8))
+        self.pending_confirm_btn = ttk.Button(self.pending_banner, text='确定',
+                                              command=self._confirm_pending_checkin)
+        self.pending_confirm_btn.pack(side='right', padx=(6, 0))
+        self.pending_cancel_btn = ttk.Button(self.pending_banner, text='取消',
+                                             command=self._cancel_pending_checkin)
+        self.pending_cancel_btn.pack(side='right', padx=(6, 0))
 
     def _build_notebook(self) -> None:
         self.notebook = ttk.Notebook(self.root)
@@ -2707,6 +2720,11 @@ class AiPlayerGUI:
         self.var_mc2qq_cooldown = tk.StringVar()
         self.var_mc2qq_ok = tk.StringVar()
         self.var_mc2qq_fail = tk.StringVar()
+        self.var_sleep_enabled = tk.BooleanVar(value=True)
+        self.var_sleep_keywords = tk.StringVar()
+        self.var_sleep_image = tk.StringVar()
+        self.var_sleep_cooldown = tk.StringVar()
+        self.var_sleep_ocr = tk.BooleanVar(value=True)
         r = ttk.Frame(m2q)
         r.pack(fill='x', pady=2)
         ttk.Checkbutton(r, text='启用 MC → QQ', variable=self.var_mc2qq_enabled).pack(side='left')
@@ -2730,6 +2748,33 @@ class AiPlayerGUI:
         ttk.Entry(r, textvariable=self.var_mc2qq_ok, width=20).pack(side='left', padx=(4, 8))
         ttk.Label(r, text='失败提示').pack(side='left')
         ttk.Entry(r, textvariable=self.var_mc2qq_fail, width=20).pack(side='left', padx=(4, 0))
+
+        # ============ 模块 2.5：QQ 群彩蛋（睡觉检测） ============
+        fun = ttk.LabelFrame(parent, text='QQ 群彩蛋：有人发「睡觉」或睡觉表情包就喊起床', padding=6)
+        fun.pack(fill='x', pady=(8, 0))
+        r = ttk.Frame(fun)
+        r.pack(fill='x', pady=2)
+        ttk.Checkbutton(r, text='启用睡觉检测（检测到「睡觉」文字 / 睡觉表情包时自动回一张图）',
+                        variable=self.var_sleep_enabled).pack(side='left')
+        r = ttk.Frame(fun)
+        r.pack(fill='x', pady=2)
+        ttk.Label(r, text='触发词').pack(side='left')
+        ttk.Entry(r, textvariable=self.var_sleep_keywords).pack(
+            side='left', fill='x', expand=True, padx=(4, 8))
+        ttk.Label(r, text='逗号分隔；文字或表情包 OCR 文字包含任一即触发',
+                  foreground='#888888').pack(side='left')
+        r = ttk.Frame(fun)
+        r.pack(fill='x', pady=2)
+        ttk.Label(r, text='回复图片').pack(side='left')
+        ttk.Entry(r, textvariable=self.var_sleep_image).pack(
+            side='left', fill='x', expand=True, padx=(4, 8))
+        ttk.Label(r, text='相对路径相对程序目录', foreground='#888888').pack(side='left')
+        r = ttk.Frame(fun)
+        r.pack(fill='x', pady=2)
+        ttk.Label(r, text='冷却秒').pack(side='left')
+        ttk.Entry(r, textvariable=self.var_sleep_cooldown, width=6).pack(side='left', padx=(4, 12))
+        ttk.Checkbutton(r, text='识别表情包图片里的文字（Windows OCR）',
+                        variable=self.var_sleep_ocr).pack(side='left')
 
         # ============ 模块 3：账号安全 ============
         sec = ttk.LabelFrame(parent, text='账号安全（可选）', padding=6)
@@ -3337,6 +3382,13 @@ class AiPlayerGUI:
         self.var_mc2qq_cooldown.set(str(cfg.qq.mcCooldownSeconds))
         self.var_mc2qq_ok.set(cfg.qq.mcSuccessMsg or '&a@{player}转述成功')
         self.var_mc2qq_fail.set(cfg.qq.mcFailureMsg or '&c@{player}转述失败')
+        self.var_sleep_enabled.set(bool(getattr(cfg.qq, 'sleepMemeEnabled', True)))
+        self.var_sleep_keywords.set(getattr(cfg.qq, 'sleepMemeKeywords', '')
+                                    or '睡觉,睡了,晚安,好困,困了,哈欠')
+        self.var_sleep_image.set(getattr(cfg.qq, 'sleepMemeReplyImage', '')
+                                 or 'assets/3f9019f0fe8a67df5340c86b70780046.jpg')
+        self.var_sleep_cooldown.set(str(getattr(cfg.qq, 'sleepMemeCooldownSeconds', 30)))
+        self.var_sleep_ocr.set(bool(getattr(cfg.qq, 'sleepMemeOcr', True)))
 
         self.var_reconnect_enabled.set(cfg.reconnect.enabled)
         _secs = int(cfg.reconnect.delaySeconds or 0)
@@ -3786,6 +3838,11 @@ class AiPlayerGUI:
         qq.mcCooldownSeconds = self._parse_int(self.var_mc2qq_cooldown.get(), 3)
         qq.mcSuccessMsg = self.var_mc2qq_ok.get().strip() or '&a@{player}转述成功'
         qq.mcFailureMsg = self.var_mc2qq_fail.get().strip() or '&c@{player}转述失败'
+        qq.sleepMemeEnabled = bool(self.var_sleep_enabled.get())
+        qq.sleepMemeKeywords = (self.var_sleep_keywords.get() or '').strip()
+        qq.sleepMemeReplyImage = (self.var_sleep_image.get() or '').strip()
+        qq.sleepMemeCooldownSeconds = self._parse_int(self.var_sleep_cooldown.get(), 30)
+        qq.sleepMemeOcr = bool(self.var_sleep_ocr.get())
         qq.validate()
 
         rc = cfg.reconnect
@@ -4530,35 +4587,90 @@ class AiPlayerGUI:
             self._refresh_auth_label()
         self.root.after(100, self._poll_ui)
 
+    # ------------------------------------------------------------------
+    # 未发放签到奖励提示条（非模态）
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _pending_banner_lines(items) -> List[str]:
+        lines: List[str] = []
+        for it in items or []:
+            if not isinstance(it, dict):
+                continue
+            qq = str(it.get('qq') or '').strip() or '未绑定QQ'
+            player = str(it.get('player') or '?')
+            summary = str(it.get('summary') or '').strip()
+            row = f'QQ {qq} → {player}'
+            if summary:
+                row += f'（{summary}）'
+            lines.append(row)
+        return lines
+
     def _show_pending_checkin(self, items):
-        """机器人进入服务器后：弹出未发放签到成员列表，确定发放 / 取消标记已发放。"""
+        """机器人进入服务器后：在窗口顶部显示未发放奖励提示条，不弹模态框。
+
+        只有点「确定」才会在当前服务器发送；不在服务器时点确定不会误发，
+        奖励继续保持「未发放」。点「取消」则标记为已发放（不发送）。
+        """
         items = [it for it in (items or []) if isinstance(it, dict)]
         if not items:
             return
-        if getattr(self, '_pending_checkin_dialog', False):
-            return
-        self._pending_checkin_dialog = True
-        try:
-            lines = ['以下成员有未发放的签到奖励：', '']
-            for it in items:
-                qq = str(it.get('qq') or '').strip() or '未绑定QQ'
-                player = str(it.get('player') or '?')
-                summary = str(it.get('summary') or '').strip()
-                row = f'QQ {qq}  →  游戏账号 {player}'
-                if summary:
-                    row += f'  （{summary}）'
-                lines.append(row)
-            lines += ['', '点击「确定」立即发放这些奖励；点击「取消」不再发放，并直接标记为已发放。']
-            ok = messagebox.askokcancel('未发放的签到奖励', '\n'.join(lines))
+        self._pending_items = items
+        self._render_pending_banner(
+            '以下成员有未发放的签到奖励：\n' + '\n'.join(self._pending_banner_lines(items)) +
+            '\n点「确定」在机器人当前所在服务器发送；点「取消」不再发放并标记已发放。')
+
+    def _render_pending_banner(self, text: str) -> None:
+        self.pending_banner_label.config(text=text)
+        if not self.pending_banner.winfo_ismapped():
             try:
-                res = self.controller.resolve_pending_checkin(bool(ok), items)
-            except Exception as exc:  # noqa: BLE001
-                messagebox.showerror('未发放的签到奖励', f'处理失败：{exc}')
-                return
-            if isinstance(res, dict) and not res.get('ok'):
-                messagebox.showwarning('未发放的签到奖励', str(res.get('message') or '处理失败'))
-        finally:
-            self._pending_checkin_dialog = False
+                self.pending_banner.pack(side='top', fill='x', padx=12, pady=(0, 4),
+                                         before=self.notebook)
+            except Exception:  # noqa: BLE001
+                self.pending_banner.pack(side='top', fill='x', padx=12, pady=(0, 4))
+
+    def _refresh_pending_banner(self, prefix: str = '') -> None:
+        try:
+            items = self.controller.pending_checkin_groups()
+        except Exception:  # noqa: BLE001
+            items = []
+        if not items:
+            self._pending_items = []
+            self.pending_banner.pack_forget()
+            return
+        self._pending_items = items
+        text = '以下成员有未发放的签到奖励：\n' + '\n'.join(self._pending_banner_lines(items))
+        if prefix:
+            text += '\n' + prefix
+        text += '\n点「确定」在机器人当前所在服务器发送；点「取消」不再发放并标记已发放。'
+        self._render_pending_banner(text)
+
+    def _confirm_pending_checkin(self):
+        if not self._pending_items:
+            return
+        try:
+            res = self.controller.resolve_pending_checkin(True, self._pending_items)
+        except Exception as exc:  # noqa: BLE001
+            self._render_pending_banner(f'发放失败：{exc}')
+            return
+        if isinstance(res, dict) and not res.get('ok'):
+            msg = str(res.get('message') or '发放失败')
+            self._render_pending_banner(msg)
+            return
+        msg = str((res or {}).get('message') or '已发送') if isinstance(res, dict) else '已发送'
+        self._refresh_pending_banner('发送结果：' + msg)
+
+    def _cancel_pending_checkin(self):
+        if not self._pending_items:
+            return
+        try:
+            res = self.controller.resolve_pending_checkin(False, self._pending_items)
+        except Exception as exc:  # noqa: BLE001
+            self._render_pending_banner(f'操作失败：{exc}')
+            return
+        if isinstance(res, dict) and not res.get('ok'):
+            self._render_pending_banner(str(res.get('message') or '操作失败'))
+            return
+        self._refresh_pending_banner()
 
     def _handle_ui_event(self, ev):
         kind = ev.get('kind')

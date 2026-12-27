@@ -695,6 +695,16 @@ class QqConfig:
     mcSuccessMsg: str = '&a@{player}转述成功'
     mcFailureMsg: str = '&c@{player}转述失败'
 
+    # 彩蛋：QQ 群里有人发「睡觉」文字或睡觉相关表情包时，自动回一张图片
+    # （默认是「起床！别过少爷生活！」）。表情包通过 Windows 自带 OCR 识别文字，
+    # 文字 / 经典表情 ID / 表情描述都会参与匹配。
+    sleepMemeEnabled: bool = True
+    sleepMemeKeywords: str = '睡觉,睡了,晚安,好困,困了,哈欠'
+    sleepMemeFaces: str = '8,25,47'
+    sleepMemeReplyImage: str = 'assets/3f9019f0fe8a67df5340c86b70780046.jpg'
+    sleepMemeCooldownSeconds: int = 30
+    sleepMemeOcr: bool = True
+
     # Reconnect / health. When the QQ account looks restricted the engine stops
     # auto-reconnecting to avoid repeated logins that can worsen risk control.
     autoReconnect: bool = True
@@ -748,6 +758,20 @@ class QqConfig:
             self.mcSuccessMsg = '&a@{player}转述成功'
         if not self.mcFailureMsg:
             self.mcFailureMsg = '&c@{player}转述失败'
+        self.sleepMemeEnabled = bool(self.sleepMemeEnabled)
+        self.sleepMemeKeywords = str(self.sleepMemeKeywords or '').strip()
+        if not self.sleepMemeKeywords:
+            self.sleepMemeKeywords = '睡觉,睡了,晚安,好困,困了,哈欠'
+        self.sleepMemeFaces = str(self.sleepMemeFaces if self.sleepMemeFaces is not None else '8,25,47').strip()
+        self.sleepMemeReplyImage = str(self.sleepMemeReplyImage or '').strip()
+        if not self.sleepMemeReplyImage:
+            self.sleepMemeReplyImage = 'assets/3f9019f0fe8a67df5340c86b70780046.jpg'
+        try:
+            self.sleepMemeCooldownSeconds = int(self.sleepMemeCooldownSeconds)
+        except (TypeError, ValueError):
+            self.sleepMemeCooldownSeconds = 30
+        self.sleepMemeCooldownSeconds = _clamp_int(self.sleepMemeCooldownSeconds, 0, 86400)
+        self.sleepMemeOcr = bool(self.sleepMemeOcr)
         if not self.imageHttpHost:
             self.imageHttpHost = '0.0.0.0'
         try:

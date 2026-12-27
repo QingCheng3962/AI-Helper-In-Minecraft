@@ -226,6 +226,10 @@ class Controller:
         self._qq_relay_warn_at = 0.0
         self._snowluma_uin = ''
         self._last_mc_to_qq_time = 0.0
+        # QQ 群「睡觉」彩蛋：冷却时间戳 / 锁 / OCR 结果缓存（按图片 md5）
+        self._last_sleep_meme_at = 0.0
+        self._sleep_meme_lock = threading.Lock()
+        self._sleep_ocr_cache: Dict[str, str] = {}
         self._last_health_alert = 0.0
         self._song_reply_at: Dict[str, float] = {}
         self._song_posted_at: Dict[str, float] = {}
@@ -539,6 +543,23 @@ class Controller:
     def connected(self) -> bool:
         return self._connected and self._engine.running
 
+    def _bot_in_game(self) -> bool:
+        """机器人是否真正进入了服务器（已 spawn 且不在重连/连接中）。
+
+        仅判断 engine.running 不够：重连的「正在连接...」阶段子进程已启动，
+        但角色还在认证/等待进服，此时发送奖励命令只会堆在 Node 队列里，
+        一旦这次连接失败就丢失。因此奖励发放统一用这个更严格的条件。
+        """
+        eng = getattr(self, '_engine', None)
+        if eng is None or not getattr(eng, 'running', True):
+            return False
+        if getattr(self, '_connecting', False):
+            return False
+        if getattr(self, '_reconnect_at', None) is not None:
+            return False
+        # 兼容测试里 __new__ 构造、未设置 _connected 的控制器。
+        return bool(getattr(self, '_connected', True))
+
     @property
     def connecting(self) -> bool:
         return self._connecting
@@ -555,6 +576,7 @@ class Controller:
         self._persist_config(self.config)
         self._persist_config(self.ai_config)
         self._connecting = True
+        self._connected = False
         self._post_ui({'kind': 'status', 'text': '正在连接...'})
 
         runtime = self._build_runtime_config()
@@ -664,6 +686,9 @@ class Controller:
         else:
             delay = max(0, cfg.delaySeconds)
         self._reconnect_at = time.time() + delay
+        self._connected = False
+        if self.ai_player:
+            self.ai_player.set_online(False)
         if kicked and cfg.kickLobbyEnabled:
             self._kick_lobby_pending = True
         # Drop the dead engine process now so no stale events race the retry.
@@ -1663,7 +1688,8 @@ class Controller:
             'groups': list(qq.groups or []),
             'imageAsLink': bool(qq.imageAsLink),
             # Website API needs the image candidates even when MC relay is off.
-            'collectImages': bool(qq.imageAsLink or qq.webApiEnabled),
+            'collectImages': bool(qq.imageAsLink or qq.webApiEnabled
+                                  or getattr(qq, 'sleepMemeEnabled', False)),
             'autoReconnect': bool(qq.autoReconnect),
             'healthCheckSeconds': int(qq.healthCheckSeconds),
         }
@@ -2035,6 +2061,185 @@ class Controller:
             self._qq_connected = False
             self._post_ui({'kind': 'qqStatus', 'state': 'disconnected'})
 
+    # ------------------------------------------------------------------
+    # QQ 群彩蛋：有人发「睡觉」/ 睡觉表情包时回一张图片
+    # ------------------------------------------------------------------
+    def _sleep_keyword_list(self) -> List[str]:
+        raw = str(getattr(self.config.qq, 'sleepMemeKeywords', '') or '')
+        out: List[str] = []
+        for part in re.split(r'[,，;；、\s]+', raw):
+            part = part.strip()
+            if part and part not in out:
+                out.append(part)
+        return out or ['睡觉']
+
+    def _sleep_face_list(self) -> List[str]:
+        raw = str(getattr(self.config.qq, 'sleepMemeFaces', '') or '')
+        out: List[str] = []
+        for part in re.split(r'[,，;；、\s]+', raw):
+            part = part.strip()
+            if part and part not in out:
+                out.append(part)
+        return out
+
+    def _sleep_lock(self) -> threading.Lock:
+        lock = getattr(self, '_sleep_meme_lock', None)
+        if lock is None:
+            lock = threading.Lock()
+            self._sleep_meme_lock = lock
+        return lock
+
+    def _sleep_image_path(self) -> str:
+        raw = str(getattr(self.config.qq, 'sleepMemeReplyImage', '') or '').strip()
+        if not raw:
+            return ''
+        if raw.lower().startswith('file://'):
+            raw = urllib.parse.unquote(raw[7:])
+            if re.match(r'^/[A-Za-z]:', raw):
+                raw = raw[1:]
+        if os.path.isabs(raw):
+            return raw
+        return os.path.join(BASE_DIR, raw)
+
+    def _match_sleep_sticker(self, ev: Dict[str, Any], keywords: List[str],
+                             faces: List[str]) -> bool:
+        stickers = ev.get('stickers') or []
+        if not isinstance(stickers, list):
+            return False
+        low_keywords = [k.lower() for k in keywords if k]
+        for st in stickers:
+            if not isinstance(st, dict):
+                continue
+            stype = str(st.get('type') or '').strip().lower()
+            if stype == 'face':
+                fid = str(st.get('id') or '').strip()
+                if fid and fid in faces:
+                    return True
+            for key in ('summary', 'file', 'text', 'faceText'):
+                val = str(st.get(key) or '').strip().lower()
+                if val and any(k in val for k in low_keywords):
+                    return True
+        return False
+
+    def _sleep_meme_send(self, group_id: str, reason: str) -> bool:
+        qq = self.config.qq
+        cooldown = max(0, int(getattr(qq, 'sleepMemeCooldownSeconds', 30) or 0))
+        now = time.time()
+        with self._sleep_lock():
+            last = float(getattr(self, '_last_sleep_meme_at', 0.0) or 0.0)
+            if cooldown and last and now - last < cooldown:
+                return False
+            path = self._sleep_image_path()
+            if not path or not os.path.isfile(path):
+                self._post_ui({'kind': 'log', 'level': 'warn',
+                               'message': '[QQ彩蛋] 回复图片不存在：' + str(path)})
+                return False
+            try:
+                with open(path, 'rb') as f:
+                    data = f.read()
+            except OSError as e:
+                self._post_ui({'kind': 'log', 'level': 'warn',
+                               'message': '[QQ彩蛋] 读取回复图片失败：' + str(e)})
+                return False
+            if not data:
+                return False
+            segments = [{'type': 'image', 'data': {
+                'file': 'base64://' + base64.b64encode(data).decode('ascii')}}]
+            ok = self._qq.send_group(group_id, '', segments=segments)
+            if ok:
+                self._last_sleep_meme_at = now
+                self._post_ui({'kind': 'log', 'level': 'qq',
+                               'message': f'[QQ彩蛋] 检测到{reason}，已在群 {group_id} 发送起床图片。'})
+            else:
+                self._post_ui({'kind': 'log', 'level': 'error',
+                               'message': '[QQ彩蛋] 发送起床图片失败（QQ 未连接？）'})
+            return ok
+
+    def _sleep_ocr_text(self, data: bytes) -> str:
+        key = hashlib.md5(data).hexdigest()
+        cache = getattr(self, '_sleep_ocr_cache', None)
+        if cache is None:
+            cache = {}
+            self._sleep_ocr_cache = cache
+        if key in cache:
+            return cache[key]
+        try:
+            from . import ocr as ocr_mod
+            text = ocr_mod.ocr_bytes(data, timeout=8.0)
+        except Exception:  # noqa: BLE001
+            text = ''
+        if len(cache) > 256:
+            cache.clear()
+        cache[key] = text
+        return text
+
+    @staticmethod
+    def _iter_image_candidates(images) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        for item in images or []:
+            if isinstance(item, dict):
+                out.append(item)
+            elif isinstance(item, (list, tuple)):
+                for sub in item:
+                    if isinstance(sub, dict):
+                        out.append(sub)
+        return out
+
+    def _sleep_meme_ocr_worker(self, ev: Dict[str, Any], group_id: str,
+                               keywords: List[str]) -> None:
+        try:
+            cands = self._iter_image_candidates(ev.get('images'))
+            if not cands:
+                return
+            seen = set()
+            for cand in cands[:6]:
+                data = None
+                try:
+                    data = self._fetch_image_bytes(cand, timeout=6.0,
+                                                   max_bytes=8 * 1024 * 1024)
+                except Exception:  # noqa: BLE001
+                    data = None
+                if not data:
+                    continue
+                sig = hashlib.md5(data).hexdigest()
+                if sig in seen:
+                    continue
+                seen.add(sig)
+                text = self._sleep_ocr_text(data)
+                if not text:
+                    continue
+                flat = re.sub(r'\s+', '', text).lower()
+                hit = next((k for k in keywords if k.lower() in flat), '')
+                if hit:
+                    self._sleep_meme_send(group_id, f'表情包文字「{hit}」')
+                    return
+        except Exception as e:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'warn',
+                           'message': '[QQ彩蛋] 识别表情包失败: ' + str(e)})
+
+    def _maybe_sleep_meme_reply(self, ev: Dict[str, Any]) -> bool:
+        qq = self.config.qq
+        if not bool(getattr(qq, 'sleepMemeEnabled', False)):
+            return False
+        group_id = str(ev.get('groupId') or '').strip()
+        if not group_id:
+            return False
+        keywords = self._sleep_keyword_list()
+        faces = self._sleep_face_list()
+        content = str(ev.get('content') or '')
+        text = content.replace(QQ_IMAGE_TOKEN, ' ').replace(QQ_VIDEO_TOKEN, ' ')
+        flat = re.sub(r'\s+', '', text).lower()
+        hit = next((k for k in keywords if k.lower() in flat), '')
+        if hit:
+            return self._sleep_meme_send(group_id, f'文字「{hit}」')
+        if self._match_sleep_sticker(ev, keywords, faces):
+            return self._sleep_meme_send(group_id, '睡觉表情')
+        if bool(getattr(qq, 'sleepMemeOcr', True)) and (ev.get('images') or []):
+            # OCR 启动外部进程较慢，放到后台线程，避免卡住事件循环。
+            threading.Thread(target=self._sleep_meme_ocr_worker,
+                             args=(ev, group_id, keywords), daemon=True).start()
+        return False
+
     def _relay_qq_message(self, ev: Dict[str, Any]) -> None:
         qq = self.config.qq
         tool_trigger = self._qq_tool_trigger()
@@ -2046,6 +2251,13 @@ class Controller:
         # QQ 群内命令（如 [AI]在线玩家）只回复群，不转发到 MC / 网站。
         if self._handle_qq_command(ev):
             return
+        # 彩蛋：群友发「睡觉」文字 / 睡觉表情包时回一张「起床」图。与 QQ→MC
+        # 是否开启无关，只要 QQ 网关在线就生效。
+        try:
+            self._maybe_sleep_meme_reply(ev)
+        except Exception as e:  # noqa: BLE001
+            self._post_ui({'kind': 'log', 'level': 'warn',
+                           'message': '[QQ彩蛋] 处理失败: ' + str(e)})
         # Save media once: they are needed by both the website API and the
         # in-game link relay (and must still be saved when MC is offline).
         saved_images: List[Dict[str, Any]] = []
@@ -2549,7 +2761,7 @@ class Controller:
     def _qq_broadcast_in_game(self, cfg, template: Any, **extra: Any) -> None:
         """QQ 群签到 / 积分兑换成功后在游戏公屏再喊一遍（模板为空或机器人离线则跳过）。"""
         raw = str(template or '').strip()
-        if not raw or not getattr(self._engine, 'running', False):
+        if not raw or not self._bot_in_game():
             return
         text = _strip_mc_codes(self._qq_fmt(raw, **self._qq_bind_vars(cfg, **extra)))
         if text:
@@ -2757,7 +2969,7 @@ class Controller:
             self._qq_send_text(group_id, self._qq_fmt(
                 cfg.qqNotBoundText, **self._qq_bind_vars(cfg)))
             return
-        online = bool(getattr(self._engine, 'running', False))
+        online = self._bot_in_game()
         lines: List[str] = []
         # 机器人未连接服务器时也允许签到：奖励只入库标记「未发放」(pending)，
         # 等机器人进入服务器后由 GUI 弹出未发放成员列表让管理员决定发/不发。
@@ -2781,6 +2993,13 @@ class Controller:
                 text += ('\n（机器人未连接游戏服务器：本次游戏内签到奖励已记录为「未发放」，'
                          '进入服务器后会提示管理员确认发放。）')
         self._qq_send_text(group_id, f'【QQ签到】{sender} → 游戏账号 {gid}\n{text}')
+        # 有未发放奖励时立刻推给界面提示条（非模态；离线/重连期间也会显示，
+        # 但只有进服后点「确定」才会真正发送）。
+        if info.get('ok'):
+            try:
+                self._maybe_prompt_pending_checkin()
+            except Exception:  # noqa: BLE001
+                pass
         # 群里签到成功后在游戏公屏再喊一遍
         if info.get('ok'):
             self._qq_broadcast_in_game(cfg, cfg.qqCheckinBroadcastText,
@@ -3728,6 +3947,10 @@ class Controller:
             grp.pop('parts', None)
         return out
 
+    def pending_checkin_groups(self) -> List[Dict[str, Any]]:
+        """供界面在操作后刷新提示条用的公开接口。"""
+        return self._pending_checkin_groups()
+
     def _maybe_prompt_pending_checkin(self) -> None:
         """机器人进入服务器后，把未发放的签到成员列表推给 GUI 弹框。"""
         groups = self._pending_checkin_groups()
@@ -3769,11 +3992,13 @@ class Controller:
                            'message': f'[签到补发] 已取消发放并标记已发放 {marked} 项。'})
             return {'ok': True, 'issued': False, 'marked': marked,
                     'message': f'已标记 {marked} 项为已发放（不发放）。'}
-        if not getattr(self._engine, 'running', False):
+        if not self._bot_in_game():
             self._post_ui({'kind': 'log', 'level': 'warn',
-                           'message': '[签到补发] 机器人未连接服务器，暂不发放，'
-                                      '下次进入服务器后再提示。'})
-            return {'ok': False, 'message': '机器人未连接服务器，暂未发放；下次进入服务器后会再次提示。'}
+                           'message': '[签到补发] 机器人未进入服务器（离线/重连中），暂不发放，'
+                                      '奖励保持「未发放」，进入服务器后再点「确定」。'})
+            return {'ok': False,
+                    'message': '机器人当前不在服务器（离线/重连中），奖励保持「未发放」；'
+                               '进入服务器后再点「确定」发送。'}
         try:
             pending = {(str(r['day']), str(r['player']), str(r['kind'])): r
                        for r in self.daily.pending_rewards()}
@@ -3801,6 +4026,9 @@ class Controller:
         """逐项 claim → 发送 → 记录结果；异常向上抛给调用方。"""
         attempted = 0
         submitted = pending = unknown = 0
+        if not self._bot_in_game():
+            waiting = sum(1 for r in rewards if r.get('state') == 'pending')
+            return {'attempted': 0, 'submitted': 0, 'pending': waiting, 'unknown': 0}
         for reward in rewards:
             if reward.get('state') != 'pending' or not self.daily.claim_reward(reward):
                 continue
